@@ -1,0 +1,118 @@
+Audit this repository before making any code changes.
+
+This is an existing AI content engine project. Do not rebuild it from scratch and do not assume the documentation perfectly matches the implementation.
+
+Your job is to inspect the current repository and produce an evidence-based implementation audit.
+
+Do not modify files, install packages, refactor code, create migrations, change configuration, or implement features during this task.
+
+Review the actual codebase against:
+
+* `ARCHITECTURE.md`
+* `AI_DRAMA_STUDIO_BUILD_PLAN.md`
+
+Determine:
+
+1. What is fully implemented.
+2. What is partially implemented.
+3. What is only documented but not implemented.
+4. What appears outdated or inconsistent between the docs and code.
+5. What technical debt or architectural gaps could block the remaining build.
+
+Pay special attention to:
+
+* project structure
+* contracts and schemas
+* Prisma/database models
+* pipeline stages and state transitions
+* resumability/checkpoints
+* retry and repair abstractions
+* API endpoints
+* orchestration logic
+* web/control-panel implementation
+* prompt/config structure
+* worker abstractions
+* tests
+* asset storage
+* provider abstractions, if any
+
+Then evaluate whether the existing architecture can support these clarified product requirements without a rewrite:
+
+* Continue building on top of the existing repository.
+* The engine must support variable video durations.
+* Approximately 60-second vertical TikTok stories are the first production preset, not a hard-coded engine limit.
+* The engine must be provider-independent.
+* No core business logic should depend directly on OpenAI, ElevenLabs, Higgsfield, Runway, or any specific provider/model.
+* AI providers should eventually be accessed through capability-based provider adapters and configuration.
+* Providers should be swappable without rewriting the core pipeline.
+* Primary/fallback provider behavior should be possible at the individual asset or scene level.
+* Narration-first/no-lip-sync storytelling should be supported.
+* FFmpeg should be the deterministic video assembly layer.
+* External story intake should eventually allow a monitoring system or API to submit a structured story into the same engine.
+* Final output should eventually include the finished video, subtitles, validation results, TikTok hook/caption, and READY status.
+* Failed individual scenes/assets should be repairable without rerunning the entire project.
+
+After the audit, produce:
+
+## A. Current Repository State
+
+A concise description of what the system actually does today.
+
+## B. Implementation Matrix
+
+For every major phase/module, mark:
+
+* Complete
+* Partial
+* Missing
+* Unclear
+
+Include file paths and code references supporting each conclusion.
+
+## C. Architecture Gaps
+
+List anything in the current implementation that would prevent or complicate the clarified end goal.
+
+Do not recommend rewriting working components unless there is a concrete technical reason.
+
+## D. Required Foundation Adjustments
+
+Identify any changes that should happen before the next feature phase.
+
+Separate:
+
+* must fix before continuing
+* can defer
+* optional improvement
+
+## E. Supported Remaining Build Plan
+
+Create an implementation plan from the actual repository state to the end goal.
+
+The plan must:
+
+* preserve completed work
+* avoid duplicating existing abstractions
+* follow dependency order
+* remain provider-independent
+* keep duration configurable
+* optimize the first production workload for ~60-second 9:16 TikTok stories
+* keep the architecture capable of longer content later
+
+For each remaining phase include:
+
+* objective
+* files/modules likely affected
+* dependencies
+* deliverables
+* acceptance criteria
+* tests required
+* what must not be broken
+
+## F. Immediate Next Coding Task
+
+End with the single best next implementation task based on the evidence from the repository.
+
+Do not implement that task yet.
+
+The goal of this audit is to produce a trustworthy build plan before additional development begins.
