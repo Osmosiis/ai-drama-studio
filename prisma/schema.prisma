@@ -1,0 +1,324 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectStatus {
+  draft
+  running
+  paused
+  failed
+  completed
+}
+
+enum PipelineStage {
+  intake
+  planning
+  continuity_setup
+  script_generation
+  performance_generation
+  media_generation
+  audio_generation
+  subtitle_generation
+  assembly
+  validation
+  repair
+  export
+}
+
+enum PipelineRunStatus {
+  pending
+  running
+  completed
+  failed
+  cancelled
+}
+
+enum SceneStatus {
+  pending
+  planned
+  generating
+  assembled
+  validating
+  completed
+  failed
+  repair_queued
+}
+
+enum EpisodeStatus {
+  pending
+  running
+  completed
+  failed
+}
+
+enum AssetOwnerType {
+  project
+  episode
+  scene
+  character
+  location
+}
+
+enum AssetType {
+  character_portrait
+  location_reference
+  scene_still
+  scene_performance_video
+  scene_video
+  scene_mixed_audio
+  audio_mix
+  subtitle_track
+  final_mp4
+  other
+}
+
+enum AssetStatus {
+  pending
+  ready
+  failed
+  superseded
+}
+
+enum OutputPipeline {
+  illustrated_cinematic
+  performance_video
+}
+
+/** Future: mobile sign-in + app-store billing — attach projects to an account. */
+enum SubscriptionPlanTier {
+  free
+  pro
+}
+
+enum BillingStatus {
+  active
+  trialing
+  canceled
+  past_due
+  unpaid
+}
+
+model Account {
+  id           String         @id @default(uuid())
+  email        String?        @unique
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  projects     Project[]
+  subscription Subscription?
+}
+
+model Subscription {
+  id                   String               @id @default(uuid())
+  accountId            String               @unique
+  account              Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  planTier             SubscriptionPlanTier @default(free)
+  billingStatus        BillingStatus        @default(active)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+}
+
+model Project {
+  id                 String        @id @default(uuid())
+  accountId          String?
+  account            Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  title              String
+  sourceStory        String
+  sourceLanguage     String
+  targetLanguage     String
+  mode               String
+  stylePreset        String
+  targetDurationSec  Int?
+  autoPartsEnabled   Boolean       @default(false)
+  outputPipeline     OutputPipeline @default(illustrated_cinematic)
+  performanceProfile Json?
+  status             ProjectStatus @default(draft)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  blueprint      StoryBlueprint?
+  characters     Character[]
+  locations      Location[]
+  episodes       Episode[]
+  seriesState    SeriesState?
+  assets         Asset[]
+  pipelineRuns          PipelineRun[]
+  validations           ValidationResult[]
+  pipelineEvents        PipelineEvent[]
+  continuitySnapshots   ContinuitySnapshot[]
+
+  @@index([accountId])
+}
+
+model StoryBlueprint {
+  id           String  @id @default(uuid())
+  projectId    String  @unique
+  project      Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  summary      String
+  premise      String
+  tone         String
+  dramaticArc  Json
+  totalParts   Int
+  pacingProfile Json?
+}
+
+model Character {
+  id                 String   @id @default(uuid())
+  projectId          String
+  project            Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name               String
+  role               String
+  ageRange           String?
+  appearanceTraits   Json
+  wardrobeTraits     Json
+  personalityTraits  Json
+  emotionalProfile   Json?
+  voiceProfile       Json?
+  referenceAssetIds  Json?
+}
+
+model Location {
+  id                  String  @id @default(uuid())
+  projectId           String
+  project             Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name                String
+  description         String
+  visualTraits        Json
+  timeOfDayDefaults   Json?
+  recurringUsage      Json?
+}
+
+model ContinuitySnapshot {
+  id        String    @id @default(uuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  payload   Json
+  createdAt DateTime  @default(now())
+  episodes  Episode[]
+}
+
+model Episode {
+  id                     String               @id @default(uuid())
+  projectId              String
+  project                Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  partNumber             Int
+  title                  String
+  hook                   String?
+  ending                 String?
+  status                 EpisodeStatus        @default(pending)
+  durationTargetSec      Int?
+  continuitySnapshotId   String?
+  continuitySnapshot     ContinuitySnapshot?  @relation(fields: [continuitySnapshotId], references: [id])
+  scenes                 Scene[]
+
+  @@unique([projectId, partNumber])
+}
+
+model Scene {
+  id              String       @id @default(uuid())
+  episodeId       String
+  episode         Episode      @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  sceneNumber     Int
+  beatType        String?
+  sceneSummary    String?
+  prompt          String?
+  fallbackPrompt  String?
+  motionPlan      Json?
+  performancePlan Json?
+  audioPlan       Json?
+  subtitlePlan    Json?
+  status          SceneStatus  @default(pending)
+  qualityScore    Float?
+  retryCount      Int          @default(0)
+  activeAssets    SceneActiveAsset[]
+
+  @@unique([episodeId, sceneNumber])
+}
+
+model SceneActiveAsset {
+  id        String    @id @default(uuid())
+  sceneId   String
+  scene     Scene     @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  assetType AssetType
+  assetId   String
+  updatedAt DateTime  @updatedAt
+
+  @@unique([sceneId, assetType])
+  @@index([assetId])
+}
+
+model SeriesState {
+  id                   String  @id @default(uuid())
+  projectId            String  @unique
+  project              Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  currentEpisode       Int     @default(0)
+  knownSecrets         Json
+  unresolvedConflicts  Json
+  relationshipStates   Json
+  emotionalStates      Json
+  wardrobeStates       Json
+  locationStates       Json
+}
+
+model Asset {
+  id          String         @id @default(uuid())
+  ownerType   AssetOwnerType
+  ownerId     String
+  assetType   AssetType
+  uri         String
+  metadata    Json?
+  version     Int            @default(1)
+  status      AssetStatus    @default(pending)
+  projectId   String?
+  project     Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt   DateTime       @default(now())
+}
+
+model ValidationResult {
+  id               String   @id @default(uuid())
+  ownerType        AssetOwnerType
+  ownerId          String
+  checks           Json
+  score            Float
+  passFail         String
+  failureType      String?
+  failureReason    String?
+  suggestedRepair  String?
+  repairStage      String?
+  repairTriggered  Boolean  @default(false)
+  projectId        String?
+  project          Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt        DateTime @default(now())
+}
+
+model PipelineRun {
+  id            String             @id @default(uuid())
+  projectId     String
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  currentStage  PipelineStage
+  status        PipelineRunStatus    @default(pending)
+  checkpoint    Json?
+  errorMessage  String?
+  startedAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  completedAt   DateTime?
+}
+
+model PipelineEvent {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runId      String?
+  stage      String
+  level      String
+  message    String
+  payload    Json?
+  createdAt  DateTime @default(now())
+}

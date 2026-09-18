@@ -1,0 +1,25 @@
+{
+  "name": "ai-drama-studio",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "postinstall": "prisma generate",
+    "build": "pnpm run db:generate && pnpm -r run build",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:deploy": "prisma migrate deploy",
+    "dev:api": "pnpm run db:generate && pnpm --filter @ai-drama/api dev",
+    "dev:web": "pnpm --filter @ai-drama/contracts build && pnpm --filter @ai-drama/web dev",
+    "restructure": "node scripts/move-app-dirs.cjs",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3",
+    "typescript": "^5.9.3"
+  }
+}

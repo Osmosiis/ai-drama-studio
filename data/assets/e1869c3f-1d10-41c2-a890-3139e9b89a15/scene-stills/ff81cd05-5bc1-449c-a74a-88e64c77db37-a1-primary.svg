@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#151a2d"/>
+      <stop offset="100%" stop-color="#2f1d24"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#bg)"/>
+  <rect x="80" y="120" width="920" height="1680" fill="none" stroke="#b8bfd7" stroke-opacity="0.35" stroke-width="2"/>
+  <text x="90" y="190" font-size="36" fill="#f6f7fb" font-family="Inter,Segoe UI,Arial">AI Drama Scene Still</text>
+  <text x="90" y="245" font-size="24" fill="#d4d9ec" font-family="Inter,Segoe UI,Arial">shot=over_shoulder · move=pan_right · mood=sudden disorientation</text>
+  <foreignObject x="90" y="300" width="900" height="1540">
+    <div xmlns="http://www.w3.org/1999/xhtml" style="color:#e8ebf8;font-family:Inter,Segoe UI,Arial;font-size:26px;line-height:1.35;white-space:pre-wrap;">
+9:16 vertical cinematic drama frame. Episode 1, scene 4. Beat: twist. Mood: sudden disorientation. Location: Primary setting. Participants: If, Fake Guru, Logic. Scene intent: twist: course instead of just getting rich? Emotional tone: class / place drama. Kee
+    </div>
+  </foreignObject>
+</svg>

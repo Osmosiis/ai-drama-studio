@@ -1,0 +1,47 @@
+{
+  "sceneId": "a0b06878-d62b-46fd-8c41-72257154cff2",
+  "generationSource": "heuristic",
+  "generationModel": "local-audio-wave-v1",
+  "sourceLanguage": "en",
+  "targetLanguage": "Yoruba",
+  "estimatedDurationSec": 9,
+  "narration": "twist: course instead of just getting rich? Emotional tone: class / place drama. Keep vertical-drama rhythm.",
+  "dialogue": [
+    "If: I can't ignore this anymore.",
+    "Fake Guru: Then prove it before everything collapses."
+  ],
+  "voiceMap": {
+    "narrator": "narrator-stable-v1",
+    "characters": [
+      {
+        "name": "If",
+        "role": "protagonist",
+        "voice": "char-1-v1"
+      },
+      {
+        "name": "Fake Guru",
+        "role": "deuteragonist",
+        "voice": "char-2-v1"
+      },
+      {
+        "name": "Logic",
+        "role": "antagonist_or_pressure",
+        "voice": "char-3-v1"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "type": "narration",
+      "gainDb": -3
+    },
+    {
+      "type": "dialogue",
+      "gainDb": -2
+    },
+    {
+      "type": "ambience",
+      "gainDb": -12
+    }
+  ]
+}

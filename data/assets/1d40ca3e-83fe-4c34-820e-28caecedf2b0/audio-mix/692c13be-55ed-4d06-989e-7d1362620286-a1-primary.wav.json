@@ -1,0 +1,51 @@
+{
+  "sceneId": "692c13be-55ed-4d06-989e-7d1362620286",
+  "generationSource": "heuristic",
+  "generationModel": "local-audio-wave-v1",
+  "sourceLanguage": "en",
+  "targetLanguage": "en",
+  "estimatedDurationSec": 8,
+  "narration": "Her partner's jealousy flares, leading to a tense argument about her autonomy. Emotional tone: Intense and suspenseful, with a focus on emotional conflict and personal growth.. Keep vertical-drama rhythm.",
+  "dialogue": [
+    "In: I can't ignore this anymore.",
+    "As: Then prove it before everything collapses."
+  ],
+  "voiceMap": {
+    "narrator": "narrator-stable-v1",
+    "phase12": true,
+    "characters": [
+      {
+        "name": "In",
+        "role": "protagonist",
+        "voice": "proj-char-9fdf357b-1",
+        "provider": "heuristic"
+      },
+      {
+        "name": "As",
+        "role": "deuteragonist",
+        "voice": "proj-char-7ecb7ed3-2",
+        "provider": "heuristic"
+      },
+      {
+        "name": "He",
+        "role": "antagonist_or_pressure",
+        "voice": "proj-char-df4361a1-3",
+        "provider": "heuristic"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "type": "narration",
+      "gainDb": -3
+    },
+    {
+      "type": "dialogue",
+      "gainDb": -2
+    },
+    {
+      "type": "ambience",
+      "gainDb": -12
+    }
+  ]
+}

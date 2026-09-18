@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "intake.normalize",
+      "path": "prompts/stages/intake.normalize.md",
+      "stage": "intake",
+      "description": "Normalize raw story input for downstream planning."
+    },
+    {
+      "id": "planning.blueprint",
+      "path": "prompts/stages/planning.blueprint.md",
+      "stage": "planning",
+      "description": "Produce structured story blueprint and arc."
+    },
+    {
+      "id": "continuity.character_bible",
+      "path": "prompts/stages/continuity.character_bible.md",
+      "stage": "continuity_setup",
+      "description": "Lock character profiles and reference prompts."
+    },
+    {
+      "id": "continuity.world_bible",
+      "path": "prompts/stages/continuity.world_bible.md",
+      "stage": "continuity_setup",
+      "description": "Lock locations and environment anchors."
+    },
+    {
+      "id": "script.scene_block",
+      "path": "prompts/stages/script.scene_block.md",
+      "stage": "script_generation",
+      "description": "Per-scene narration/dialogue with localization hooks."
+    },
+    {
+      "id": "media.scene_visual",
+      "path": "prompts/stages/media.scene_visual.md",
+      "stage": "media_generation",
+      "description": "Compose image/video prompt with bible injection."
+    }
+  ]
+}

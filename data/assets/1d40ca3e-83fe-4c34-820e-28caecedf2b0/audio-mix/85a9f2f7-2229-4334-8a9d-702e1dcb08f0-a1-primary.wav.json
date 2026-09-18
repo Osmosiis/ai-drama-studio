@@ -1,0 +1,51 @@
+{
+  "sceneId": "85a9f2f7-2229-4334-8a9d-702e1dcb08f0",
+  "generationSource": "heuristic",
+  "generationModel": "local-audio-wave-v1",
+  "sourceLanguage": "en",
+  "targetLanguage": "en",
+  "estimatedDurationSec": 8,
+  "narration": "A confrontation leads her to question everything, ending with her contemplating her future. Emotional tone: Intense and suspenseful, with a focus on emotional conflict and personal growth.. Keep vertical-drama…",
+  "dialogue": [
+    "In: I can't ignore this anymore.",
+    "As: Then prove it before everything collapses."
+  ],
+  "voiceMap": {
+    "narrator": "narrator-stable-v1",
+    "phase12": true,
+    "characters": [
+      {
+        "name": "In",
+        "role": "protagonist",
+        "voice": "proj-char-9fdf357b-1",
+        "provider": "heuristic"
+      },
+      {
+        "name": "As",
+        "role": "deuteragonist",
+        "voice": "proj-char-7ecb7ed3-2",
+        "provider": "heuristic"
+      },
+      {
+        "name": "He",
+        "role": "antagonist_or_pressure",
+        "voice": "proj-char-df4361a1-3",
+        "provider": "heuristic"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "type": "narration",
+      "gainDb": -3
+    },
+    {
+      "type": "dialogue",
+      "gainDb": -2
+    },
+    {
+      "type": "ambience",
+      "gainDb": -12
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "pipeline": {
+    "maxSceneRetries": 3,
+    "maxRepairCycles": 5,
+    "stageTimeoutMs": 3600000
+  },
+  "validation": {
+    "minQualityScore": 0.7,
+    "requireVerticalAspect": true
+  }
+}

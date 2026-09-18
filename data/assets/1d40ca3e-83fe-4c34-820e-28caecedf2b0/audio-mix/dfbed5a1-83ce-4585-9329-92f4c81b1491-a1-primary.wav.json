@@ -1,0 +1,39 @@
+{
+  "sceneId": "dfbed5a1-83ce-4585-9329-92f4c81b1491",
+  "generationSource": "heuristic",
+  "generationModel": "local-audio-wave-v1",
+  "sourceLanguage": "en",
+  "targetLanguage": "en",
+  "estimatedDurationSec": 8,
+  "narration": "tension: luxury, and stability. What starts as a transactional arrangement begins to blur into something more co Emotional tone: high-stakes emotional drama. Keep vertical-drama rhythm.",
+  "dialogue": [
+    "He: I can't ignore this anymore.",
+    "Counterpart: Then prove it before everything collapses."
+  ],
+  "voiceMap": {
+    "narrator": "narrator-stable-v1",
+    "phase12": true,
+    "characters": [
+      {
+        "name": "He",
+        "role": "protagonist",
+        "voice": "proj-char-3cd15332-1",
+        "provider": "heuristic"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "type": "narration",
+      "gainDb": -3
+    },
+    {
+      "type": "dialogue",
+      "gainDb": -2
+    },
+    {
+      "type": "ambience",
+      "gainDb": -12
+    }
+  ]
+}

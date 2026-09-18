@@ -1,0 +1,39 @@
+{
+  "sceneId": "d239fe2b-8c75-472d-8eaa-faccf74fe6df",
+  "generationSource": "heuristic",
+  "generationModel": "local-audio-wave-v1",
+  "sourceLanguage": "en",
+  "targetLanguage": "en",
+  "estimatedDurationSec": 8,
+  "narration": "consequence: at the cost of her freedom, forcing her to decide whether to stay for security or risk everything to r Emotional tone: high-stakes emotional drama. Keep vertical-drama rhythm.",
+  "dialogue": [
+    "He: I can't ignore this anymore.",
+    "Counterpart: Then prove it before everything collapses."
+  ],
+  "voiceMap": {
+    "narrator": "narrator-stable-v1",
+    "phase12": true,
+    "characters": [
+      {
+        "name": "He",
+        "role": "protagonist",
+        "voice": "proj-char-3cd15332-1",
+        "provider": "heuristic"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "type": "narration",
+      "gainDb": -3
+    },
+    {
+      "type": "dialogue",
+      "gainDb": -2
+    },
+    {
+      "type": "ambience",
+      "gainDb": -12
+    }
+  ]
+}
