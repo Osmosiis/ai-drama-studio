@@ -29,3 +29,6 @@ jobs:
 
       - name: Build packages & apps
         run: pnpm --filter @ai-drama/pipeline build && pnpm --filter @ai-drama/contracts build && pnpm --filter @ai-drama/api build && pnpm --filter @ai-drama/web build
+
+      - name: Run tests
+        run: pnpm test

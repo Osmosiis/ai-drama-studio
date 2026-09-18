@@ -113,8 +113,8 @@ export async function resolveCharacterReferencePortraits(
   };
 }
 
-/** Local filesystem paths for OpenAI `/v1/images/edits` (max N to cap token/cost). */
-export function portraitAbsolutePathsForOpenAi(
+/** Local filesystem paths for a conditioned image provider (max N to cap token/cost). */
+export function portraitAbsolutePathsForImageProvider(
   outputRoot: string,
   portraits: CharacterPortraitRef[],
   max = 8,
@@ -127,3 +127,6 @@ export function portraitAbsolutePathsForOpenAi(
   }
   return out;
 }
+
+/** @deprecated Use portraitAbsolutePathsForImageProvider. */
+export const portraitAbsolutePathsForOpenAi = portraitAbsolutePathsForImageProvider;

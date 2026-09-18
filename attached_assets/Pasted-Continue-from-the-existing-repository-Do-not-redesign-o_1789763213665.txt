@@ -1,0 +1,307 @@
+Continue from the existing repository. Do not redesign or rewrite completed functionality.
+
+Implement only this next step:
+
+# Step 1 — Characterization Tests + Generic Provider Capability Boundary + Scene Image Migration
+
+## Goal
+
+Establish the provider-independent architecture on one mature generation path first: **scene image generation**.
+
+Do not migrate the entire engine yet.
+
+The objective is to prove that provider selection can be removed from core stage logic without changing existing behavior.
+
+---
+
+## Part 1 — Protect Current Behavior First
+
+Before refactoring provider logic, add characterization tests for the current scene media-generation behavior.
+
+Cover at minimum:
+
+* current heuristic image generation path
+* current OpenAI image generation path
+* provider selection behavior
+* existing fallback behavior
+* cache key behavior
+* asset versioning
+* `SceneActiveAsset` updates
+* retry behavior
+* selective repair compatibility
+* existing asset metadata/provenance
+* failure behavior
+
+The tests should capture what the repository does today.
+
+Do not change existing behavior simply because it appears imperfect.
+
+If a current behavior is intentionally changed, explicitly document why.
+
+---
+
+# Part 2 — Introduce Generic Provider Capability Contracts
+
+Create a provider-independent capability abstraction.
+
+Do not make the new architecture depend on names such as:
+
+* OpenAI
+* ElevenLabs
+* Runway
+* Higgsfield
+
+Those names belong only inside adapters and configuration.
+
+For this first implementation, focus on the capability needed for scene image generation.
+
+Conceptually, core code should depend on something like:
+
+```text
+ImageGenerationProvider
+```
+
+rather than:
+
+```text
+OpenAI
+```
+
+or:
+
+```text
+heuristic
+```
+
+Define normalized contracts for:
+
+* provider capability metadata
+* image-generation request
+* image-generation result
+* provider/model identity
+* provider job ID when available
+* cost metadata when available
+* retryability
+* normalized provider failure/error
+* configuration/health validation
+
+The internal request/result contracts must belong to the engine, not to any external vendor.
+
+---
+
+# Part 3 — Provider Registry / Resolver
+
+Introduce a provider registry or resolver responsible for determining which configured adapter handles a capability.
+
+The scene-generation stage should request:
+
+```text
+image_generation
+```
+
+The registry should determine the configured implementation.
+
+Do not scatter provider selection logic through stage code.
+
+The design should support future concepts such as:
+
+```text
+capability
+primary provider
+fallback providers
+model
+provider configuration
+project override
+scene override
+```
+
+Do not implement every future feature now if it is unnecessary for this vertical slice, but do not design the abstraction in a way that prevents them.
+
+---
+
+# Part 4 — Wrap Existing Implementations as Adapters
+
+Preserve the existing working implementations.
+
+Convert the current:
+
+* heuristic image generator
+* OpenAI image generator
+
+into provider adapters implementing the new generic image-generation contract.
+
+Do not rewrite the underlying generation behavior unless required to adapt the interface.
+
+Provider-specific request/response formats must remain inside their adapter.
+
+Core scene/media-generation logic must not import OpenAI-specific implementation code after this migration.
+
+---
+
+# Part 5 — Migrate Scene Image Generation Only
+
+Update the existing scene media-generation path to use the new provider registry/capability interface.
+
+Do not migrate these areas yet:
+
+* story planning
+* continuity generation
+* script generation
+* scene planning
+* audio/TTS
+* subtitles
+* performance video
+
+This task is intentionally limited to scene image generation.
+
+We want to validate the architecture before propagating it through the rest of the engine.
+
+---
+
+# Compatibility Requirements
+
+Preserve existing behavior and data compatibility.
+
+Do not break:
+
+* current projects
+* existing database records
+* existing Prisma schema unless a change is genuinely required
+* existing asset metadata
+* active asset pointers
+* scene status transitions
+* cache/reuse behavior
+* retries
+* selective repair
+* existing validation
+* FFmpeg assembly
+* illustrated pipeline output
+* control panel behavior
+
+Preserve current environment variables during a compatibility period.
+
+If a new provider configuration system is added, map existing environment variables into it rather than immediately removing them.
+
+---
+
+# Cache and Provenance
+
+Provider identity must be represented correctly in generation provenance and cache behavior.
+
+Cache identity should account for relevant generation configuration such as:
+
+* capability
+* provider
+* model
+* meaningful provider configuration
+* generation input
+
+Do not allow an asset generated by one provider/model to be incorrectly reused as though it came from another provider/model.
+
+Existing assets must remain readable.
+
+---
+
+# Error Handling
+
+Introduce a normalized provider failure model.
+
+At minimum distinguish failures such as:
+
+* configuration error
+* authentication error
+* invalid request
+* rate limit
+* timeout
+* provider unavailable
+* retryable generation failure
+* non-retryable generation failure
+
+Do not expose raw vendor-specific error structures to core pipeline logic.
+
+Provider adapters may retain detailed diagnostics internally for logging.
+
+---
+
+# Tests Required
+
+Add tests covering at minimum:
+
+1. heuristic adapter satisfies the provider contract
+2. OpenAI adapter satisfies the provider contract
+3. registry resolves configured provider
+4. missing provider configuration fails predictably
+5. provider errors normalize correctly
+6. retryability is preserved
+7. scene generation works through the registry
+8. provider/model differences affect cache identity
+9. existing asset versioning remains correct
+10. `SceneActiveAsset` behavior remains correct
+11. failed scene repair still targets only that scene
+12. existing illustrated generation path still works
+
+Update CI so these tests run automatically.
+
+Do not leave lint/test commands as no-op placeholders for the files/modules changed by this task.
+
+---
+
+# Implementation Principle
+
+The architecture must enforce this separation:
+
+```text
+Core Pipeline
+      ↓
+Capability Interface
+      ↓
+Provider Registry
+      ↓
+Provider Adapter
+      ↓
+External Provider
+```
+
+The core engine determines **what capability is needed**.
+
+The registry determines **which configured provider handles it**.
+
+The adapter determines **how that specific provider API is called**.
+
+---
+
+# Completion Report
+
+When finished, do not proceed to the next capability.
+
+Return a report containing:
+
+## 1. Files changed
+
+List every file added or modified.
+
+## 2. Architecture
+
+Explain the new capability/provider flow.
+
+## 3. Compatibility
+
+Explain how existing heuristic/OpenAI behavior was preserved.
+
+## 4. Tests
+
+List tests added and their results.
+
+## 5. Provider coupling remaining
+
+Identify every known place where OpenAI or another provider is still directly referenced elsewhere in the engine.
+
+## 6. Issues discovered
+
+Document anything found during implementation that may affect the remaining provider migration.
+
+## 7. Recommended next step
+
+Recommend the next provider capability to migrate, but **do not implement it**.
+
+Do not continue into story planning, TTS, video generation, or any other phase until this implementation is reviewed.

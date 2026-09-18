@@ -8,20 +8,19 @@ import { loadConfig } from "../lib/config.js";
 import { prisma } from "../lib/prisma.js";
 import { MediaGenerationError, MediaFailureCode } from "./media-generation-errors.js";
 import {
-  portraitAbsolutePathsForOpenAi,
+  portraitAbsolutePathsForImageProvider,
   resolveCharacterReferencePortraits,
 } from "./character-reference-resolve.js";
-import type { FailureClass } from "./provider-media-generation.js";
+import { resolveImageGenerationProvider } from "../providers/image-generation-registry.js";
 import {
-  generateSceneVisual,
-  getSceneVisualProviderIdentity,
-} from "./provider-media-generation.js";
-import { resolveSceneImageOpenAiRoute } from "./scene-image-openai-route.js";
+  ImageProviderError,
+  type ImageFailureClass,
+} from "../providers/image-generation.js";
 import { validateGeneratedMedia } from "./validate-media-generation.js";
 
 type SceneFailure = {
   sceneId: string;
-  failureClass: FailureClass;
+  failureClass: ImageFailureClass;
   reason: string;
 };
 
@@ -36,14 +35,39 @@ export type RunMediaGenerationResult = {
 export type MediaRunOptions = {
   onlyFailedScenes?: boolean;
   runId?: string;
+  /** Test/integration seam; production resolves through the capability registry. */
+  providerResolver?: typeof resolveImageGenerationProvider;
 };
 const MEDIA_GENERATION_CONFIG_VERSION = "media-v6-phase13-1";
+
+export function shouldGenerateSceneImage(
+  sceneStatus: Scene["status"],
+  onlyFailedScenes = false,
+): boolean {
+  return !onlyFailedScenes || sceneStatus === "failed";
+}
+
+export function sceneImageAttemptVariant(attempt: number): "primary" | "fallback" {
+  return attempt === 1 ? "primary" : "fallback";
+}
+
+export function nextSceneImageAssetVersion(previousVersion: number | null | undefined): number {
+  return (previousVersion ?? 0) + 1;
+}
+
+export function sceneImageActiveAssetUpsert(sceneId: string, assetId: string) {
+  return {
+    where: { sceneId_assetType: { sceneId, assetType: "scene_still" as const } },
+    create: { sceneId, assetType: "scene_still" as const, assetId },
+    update: { assetId },
+  };
+}
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-function failureClassFromMediaError(err: unknown): FailureClass {
+function failureClassFromMediaError(err: unknown): ImageFailureClass {
   if (err instanceof MediaGenerationError) {
     if (err.code === MediaFailureCode.PROVIDER_CONFIGURATION) return "provider_configuration_failure";
     if (err.code === MediaFailureCode.PROVIDER_REQUEST) return "provider_request_failure";
@@ -54,7 +78,7 @@ function failureClassFromMediaError(err: unknown): FailureClass {
   return failureClassFromReason(err instanceof Error ? err.message : "unknown");
 }
 
-function failureClassFromReason(reason: string): FailureClass {
+function failureClassFromReason(reason: string): ImageFailureClass {
   const r = reason.toLowerCase();
   if (r.includes("frame") || r.includes("transition")) return "framing_failure";
   if (r.includes("motion")) return "motion_mismatch";
@@ -63,7 +87,7 @@ function failureClassFromReason(reason: string): FailureClass {
   return "character_drift";
 }
 
-function retryHintForClass(scene: Scene, fc: FailureClass): string {
+function retryHintForClass(scene: Scene, fc: ImageFailureClass): string {
   if (
     fc === "provider_configuration_failure" ||
     fc === "provider_request_failure" ||
@@ -184,9 +208,11 @@ export async function runMediaGenerationForProject(
     };
   }
 
-  let providerIdentity: ReturnType<typeof getSceneVisualProviderIdentity>;
+  let providerResolution: ReturnType<typeof resolveImageGenerationProvider>;
   try {
-    providerIdentity = getSceneVisualProviderIdentity();
+    providerResolution = (options.providerResolver ?? resolveImageGenerationProvider)(
+      characterRefResolve.portraits.length,
+    );
   } catch (err) {
     await prisma.pipelineEvent.create({
       data: {
@@ -207,51 +233,26 @@ export async function runMediaGenerationForProject(
     throw err;
   }
 
-  let openAiRoutePlan: ReturnType<typeof resolveSceneImageOpenAiRoute> = null;
-  try {
-    if (providerIdentity.provider === "openai") {
-      openAiRoutePlan = resolveSceneImageOpenAiRoute({
-        provider: providerIdentity.provider,
-        resolvedPortraitCount: characterRefResolve.portraits.length,
-      });
-    }
-  } catch (err) {
-    await prisma.pipelineEvent.create({
-      data: {
-        projectId,
-        runId: options.runId ?? null,
-        stage: "media_generation",
-        level: "error",
-        message:
-          err instanceof MediaGenerationError
-            ? `Media configuration: ${err.code}`
-            : "Scene image reference routing invalid",
-        payload: {
-          mediaFailureCode: err instanceof MediaGenerationError ? err.code : undefined,
-          error: err instanceof Error ? err.message : String(err),
-        },
-      },
-    });
-    throw err;
-  }
-
   const failures: SceneFailure[] = [];
   let assetCount = 0;
   let sceneCount = 0;
-  const { provider: configuredProvider } = providerIdentity;
+  const configuredSource = providerResolution.legacySource;
 
-  const openAiEditPaths =
-    providerIdentity.provider === "openai" && openAiRoutePlan?.route === "edits"
-      ? portraitAbsolutePathsForOpenAi(outputRoot, characterRefResolve.portraits)
+  const referenceImagePaths =
+    providerResolution.provider.metadata.supports.conditionedReferences
+      ? portraitAbsolutePathsForImageProvider(outputRoot, characterRefResolve.portraits)
       : undefined;
-  if (openAiRoutePlan?.route === "edits" && (!openAiEditPaths || openAiEditPaths.length === 0)) {
+  if (
+    providerResolution.provider.metadata.supports.conditionedReferences &&
+    (!referenceImagePaths || referenceImagePaths.length === 0)
+  ) {
     await prisma.pipelineEvent.create({
       data: {
         projectId,
         runId: options.runId ?? null,
         stage: "media_generation",
         level: "error",
-        message: "Image-conditioned OpenAI route requires readable portrait files on disk",
+        message: "Image-conditioned provider route requires readable portrait files on disk",
         payload: { mediaFailureCode: MediaFailureCode.PROVIDER_CONFIGURATION },
       },
     });
@@ -284,30 +285,32 @@ export async function runMediaGenerationForProject(
       const fallbackVariant =
         typeof motion.fallbackVariant === "string" ? motion.fallbackVariant : null;
       const motionPlanHash = stableHash(sc.motionPlan ?? null);
-      const MEDIA_PROVIDER = providerIdentity.provider;
-      const MEDIA_MODEL =
-        MEDIA_PROVIDER === "openai" && openAiRoutePlan
-          ? openAiRoutePlan.effectiveModel
-          : providerIdentity.model;
-      const cacheKey = buildSceneCacheKey({
+      const MEDIA_PROVIDER = providerResolution.identity.provider;
+      const MEDIA_MODEL = providerResolution.identity.model;
+      const cacheKeyInput = {
         stageName: "media_generation",
         sceneId: sc.id,
         provider: MEDIA_PROVIDER,
         model: MEDIA_MODEL,
+        providerConfigurationFingerprint:
+          providerResolution.identity.configurationFingerprint,
         generationConfigVersion: MEDIA_GENERATION_CONFIG_VERSION,
         sceneImageMode: serverEnv.SCENE_IMAGE_MODE,
         promptVersion,
         fallbackVariant,
         continuityHash,
         characterReferenceFingerprint: characterRefResolve.fingerprint,
-        sceneImageReferenceMode: MEDIA_PROVIDER === "openai" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
-        openAiImageRoute: openAiRoutePlan?.route ?? null,
+        sceneImageReferenceMode: providerResolution.provider.metadata.supports.conditionedReferences
+          ? serverEnv.SCENE_IMAGE_REFERENCE_MODE
+          : null,
+        openAiImageRoute: providerResolution.imageRoute,
         motionPlanHash,
         audioPlanHash: null,
         subtitlePlanHash: null,
         upstreamActiveAssetHash: null,
-      });
-      if (options.onlyFailedScenes && sc.status !== "failed") continue;
+      } as const;
+      const cacheKey = buildSceneCacheKey(cacheKeyInput);
+      if (!shouldGenerateSceneImage(sc.status, options.onlyFailedScenes)) continue;
       {
         const usage = await collectBudgetUsage(projectId, options.runId);
         const decision = evaluateBudget(usage, budgetPolicy, "media_generation", sc.id);
@@ -343,11 +346,7 @@ export async function runMediaGenerationForProject(
             metadata: asObj(cached.metadata) ?? {},
           });
           if (validation.ok) {
-            await prisma.sceneActiveAsset.upsert({
-              where: { sceneId_assetType: { sceneId: sc.id, assetType: "scene_still" } },
-              create: { sceneId: sc.id, assetType: "scene_still", assetId: cached.id },
-              update: { assetId: cached.id },
-            });
+            await prisma.sceneActiveAsset.upsert(sceneImageActiveAssetUpsert(sc.id, cached.id));
             await prisma.pipelineEvent.create({
               data: {
                 projectId,
@@ -372,20 +371,20 @@ export async function runMediaGenerationForProject(
 
       await prisma.scene.update({ where: { id: sc.id }, data: { status: "generating" } });
 
-      let lastFailureClass: FailureClass = "framing_failure";
+      let lastFailureClass: ImageFailureClass = "framing_failure";
       let success = false;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        const variant: "primary" | "fallback" = attempt === 1 ? "primary" : "fallback";
+        const variant = sceneImageAttemptVariant(attempt);
         const activePrompt =
           variant === "primary"
             ? prompt
             : `${fallback} Retry hint: ${retryHintForClass(sc, lastFailureClass)}`;
         const prev = await latestSceneStill(sc.id);
-        const nextVersion = (prev?.version ?? 0) + 1;
+        const nextVersion = nextSceneImageAssetVersion(prev?.version);
         const previousAssetId = prev?.id ?? null;
 
         try {
-          const out = await generateSceneVisual({
+          const out = await providerResolution.provider.generate({
             projectId,
             scene: sc,
             prompt: activePrompt,
@@ -411,26 +410,39 @@ export async function runMediaGenerationForProject(
               fingerprint: characterRefResolve.fingerprint,
               portraits: characterRefResolve.portraits,
             },
-            openAiRoutePlan,
-            referenceImageAbsolutePaths: openAiEditPaths,
+            referenceImageAbsolutePaths: referenceImagePaths,
           });
+          const producedCacheKey =
+            out.provider === MEDIA_PROVIDER && out.model === MEDIA_MODEL
+              ? cacheKey
+              : buildSceneCacheKey({
+                  ...cacheKeyInput,
+                  provider: out.provider,
+                  model: out.model,
+                  providerConfigurationFingerprint: out.configurationFingerprint,
+                  sceneImageReferenceMode:
+                    out.imageApiRoute === "edits" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
+                  openAiImageRoute: out.imageApiRoute ?? null,
+                });
 
           const metadata: Record<string, unknown> = {
             sceneId: sc.id,
             assetType: "scene_still",
-            cacheKey,
+            cacheKey: producedCacheKey,
             stageName: "media_generation",
             generationConfigVersion: MEDIA_GENERATION_CONFIG_VERSION,
-            providerIdentity: MEDIA_PROVIDER,
-            modelIdentity: MEDIA_MODEL,
+            providerIdentity: out.provider,
+            modelIdentity: out.model,
             continuityHash,
             characterReferenceFingerprint: characterRefResolve.fingerprint,
             characterReferencePortraitCount: characterRefResolve.portraits.length,
             characterReferenceUnresolvedCount: characterRefResolve.unresolved.length,
             characterConsistencyStatus: characterRefResolve.hasReferenceGaps ? "reference_gaps" : "ok",
-            sceneImageReferenceMode: serverEnv.SCENE_IMAGE_REFERENCE_MODE,
-            openAiImageRoute: openAiRoutePlan?.route ?? null,
-            referenceImageCountForApi: openAiEditPaths?.length ?? 0,
+            sceneImageReferenceMode:
+              out.imageApiRoute === "edits" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
+            openAiImageRoute: out.imageApiRoute ?? null,
+            referenceImageCountForApi:
+              out.imageApiRoute === "edits" ? referenceImagePaths?.length ?? 0 : 0,
             imageApiRoute: out.imageApiRoute,
             motionPlanHash,
             promptVersion,
@@ -455,7 +467,7 @@ export async function runMediaGenerationForProject(
           });
           if (!validation.ok) {
             lastFailureClass =
-              out.generationSource === "openai"
+              out.validationPolicy === "strict_raster"
                 ? "provider_response_validation_failure"
                 : failureClassFromReason(validation.failureReason ?? "validation");
             const failed = await prisma.asset.create({
@@ -484,13 +496,13 @@ export async function runMediaGenerationForProject(
                 score: 0.0,
                 passFail: "fail",
                 failureReason:
-                  out.generationSource === "openai"
+                  out.validationPolicy === "strict_raster"
                     ? `provider_response_validation_failure: ${validation.failureReason ?? "validation failed"}`
                     : (validation.failureReason ?? "validation failed"),
                 failureType: "asset_validation_failure",
                 suggestedRepair:
-                  out.generationSource === "openai"
-                    ? "Re-run media_generation; OpenAI image failed raster validation (strict mode — no SVG substitute)"
+                  out.validationPolicy === "strict_raster"
+                    ? "Re-run media_generation; provider image failed raster validation (strict mode — no SVG substitute)"
                     : `Use fallback for ${lastFailureClass}`,
                 projectId,
               },
@@ -526,27 +538,17 @@ export async function runMediaGenerationForProject(
             },
           });
           assetCount += 1;
-          await prisma.sceneActiveAsset.upsert({
-            where: {
-              sceneId_assetType: {
-                sceneId: sc.id,
-                assetType: "scene_still",
-              },
-            },
-            create: {
-              sceneId: sc.id,
-              assetType: "scene_still",
-              assetId: created.id,
-            },
-            update: {
-              assetId: created.id,
-            },
-          });
+          await prisma.sceneActiveAsset.upsert(sceneImageActiveAssetUpsert(sc.id, created.id));
           success = true;
           break;
         } catch (err) {
           const reason = err instanceof Error ? err.message : "generation failed";
-          lastFailureClass = failureClassFromMediaError(err);
+          lastFailureClass =
+            err instanceof ImageProviderError
+              ? err.code === "configuration_error"
+                ? "provider_configuration_failure"
+                : "provider_request_failure"
+              : failureClassFromMediaError(err);
           await prisma.pipelineEvent.create({
             data: {
               projectId,
@@ -568,7 +570,7 @@ export async function runMediaGenerationForProject(
             },
           });
           const prevAttempt = await latestSceneStill(sc.id);
-          const version = (prevAttempt?.version ?? 0) + 1;
+          const version = nextSceneImageAssetVersion(prevAttempt?.version);
           await prisma.asset.create({
             data: {
               ownerType: "scene",
@@ -612,7 +614,7 @@ export async function runMediaGenerationForProject(
   return {
     sceneCount,
     assetCount,
-    source: configuredProvider === "openai" ? "openai" : "heuristic",
+    source: configuredSource,
     failures,
   };
 }

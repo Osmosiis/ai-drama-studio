@@ -22,6 +22,8 @@ export type SceneCacheKeyInput = {
   sceneId: string;
   provider: string;
   model: string;
+  /** Provider-owned hash of meaningful generation settings. */
+  providerConfigurationFingerprint?: string;
   generationConfigVersion: string;
   /** strict vs fallback affects eligibility; included so policy changes invalidate cache. */
   sceneImageMode: string;
