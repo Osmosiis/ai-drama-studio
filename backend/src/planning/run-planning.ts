@@ -2,12 +2,14 @@ import { prisma } from "../lib/prisma.js";
 import { resolveDurationProfile } from "./duration-profile.js";
 import { buildPlanBestEffort } from "./llm-plan.js";
 import { validateIntakeStory } from "./normalize-story.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type RunPlanningResult = {
   blueprintId: string;
   episodeCount: number;
   sceneCount: number;
-  source: "openai" | "heuristic";
+  source: string;
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 export async function runPlanningForProject(projectId: string): Promise<RunPlanningResult> {
@@ -78,5 +80,5 @@ export async function runPlanningForProject(projectId: string): Promise<RunPlann
     };
   });
 
-  return { ...result, source };
+  return { ...result, source, generation: plan.generation };
 }

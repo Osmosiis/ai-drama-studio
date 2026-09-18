@@ -7,6 +7,7 @@ import type {
   SeriesState,
   StoryBlueprint,
 } from "@prisma/client";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type ScenePlanningPatch = {
   sceneId: string;
@@ -17,6 +18,7 @@ export type ScenePlanningPatch = {
 
 export type HeuristicScenePlanningResult = {
   scenePatches: ScenePlanningPatch[];
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 const SHOTS = ["close_up", "medium", "wide", "over_shoulder"] as const;

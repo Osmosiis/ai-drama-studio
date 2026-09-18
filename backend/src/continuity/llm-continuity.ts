@@ -5,6 +5,15 @@ import {
   buildHeuristicContinuity,
   type HeuristicContinuityResult,
 } from "./heuristic-continuity.js";
+import { resolveLanguageModelProvider } from "../providers/language-model-registry.js";
+import type { LanguageModelResolver } from "../providers/language-model-registry.js";
+import { stageAttemptContext } from "../providers/language-model-stage-identities.js";
+import {
+  attachLanguageModelAttemptContext,
+  type LanguageModelAttemptObserver,
+  type LanguageModelAttemptContext,
+} from "../providers/language-model.js";
+import { attemptContextFromError, decideHeuristicFallback } from "../providers/language-model-fallback-policy.js";
 
 const LlmCharacterSchema = z.object({
   name: z.string(),
@@ -40,15 +49,9 @@ export async function tryLlmContinuity(
   project: Project,
   blueprint: StoryBlueprint,
   normalizedStory: string,
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+  observeAttempt?: LanguageModelAttemptObserver,
 ): Promise<HeuristicContinuityResult | null> {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
-
-  const model =
-    process.env.OPENAI_CONTINUITY_MODEL?.trim() ||
-    process.env.OPENAI_PLANNING_MODEL?.trim() ||
-    "gpt-4o-mini";
-
   const system = `You are a continuity producer for vertical short-form drama. Output ONLY valid JSON. Lock character and location bibles for consistent visuals and series memory.`;
 
   const user = JSON.stringify({
@@ -73,45 +76,32 @@ export async function tryLlmContinuity(
     },
   });
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.55,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`OpenAI continuity failed: ${res.status} ${err.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const raw = data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("OpenAI returned empty content");
-
-  let parsed: z.infer<typeof LlmContinuitySchema>;
+  const attemptContext = stageAttemptContext("continuity", system, user, { temperature: 0.55 });
+  observeAttempt?.(attemptContext);
+  const resolution = resolver("continuity");
+  if (!resolution) return null;
+  const model = resolution.identity.model;
+  let generated;
   try {
-    parsed = LlmContinuitySchema.parse(JSON.parse(raw));
-  } catch {
-    return null;
+    generated = await resolution.provider.generate({
+    system,
+    user,
+    schema: LlmContinuitySchema,
+    temperature: 0.55,
+    model,
+    ...attemptContext,
+    meaningfulParameters: { temperature: 0.55 },
+    });
+  } catch (error) {
+    throw attachLanguageModelAttemptContext(error, attemptContext);
   }
+  const parsed = generated.value;
 
   const snapshotPayload = {
     phase: "continuity_setup",
-    source: "openai",
-    model,
+    source: generated.provider,
+    model: generated.model,
+    generation: generated.generation,
     blueprintId: blueprint.id,
     totalParts: blueprint.totalParts,
     characterNames: parsed.characters.map((c) => c.name),
@@ -143,22 +133,32 @@ export async function tryLlmContinuity(
     wardrobeStates: parsed.wardrobeStates,
     locationStates: parsed.locationStates,
     snapshotPayload,
+    generation: generated.generation,
   };
 }
 
 export async function buildContinuityBestEffort(
   project: Project,
   blueprint: StoryBlueprint,
-): Promise<{ result: HeuristicContinuityResult; source: "openai" | "heuristic" }> {
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+): Promise<{ result: HeuristicContinuityResult; source: string; generation?: HeuristicContinuityResult["generation"] }> {
   const normalizedStory = normalizeStoryText(project.sourceStory);
+  let attemptContext: LanguageModelAttemptContext | undefined;
   try {
-    const llm = await tryLlmContinuity(project, blueprint, normalizedStory);
-    if (llm) return { result: llm, source: "openai" };
-  } catch {
-    // fall through
+    const llm = await tryLlmContinuity(project, blueprint, normalizedStory, resolver, (context) => {
+      attemptContext = context;
+    });
+    if (llm) return { result: llm, source: llm.generation?.provider ?? "language_model", generation: llm.generation };
+  } catch (error) {
+    const decision = decideHeuristicFallback(attemptContextFromError(error, attemptContext!), error);
+    const result = buildHeuristicContinuity(project, blueprint);
+    result.generation = decision.descriptor;
+    result.snapshotPayload = { ...result.snapshotPayload, source: "heuristic", model: null, generation: decision.descriptor };
+    return { result, source: "heuristic", generation: decision.descriptor };
   }
-  return {
-    result: buildHeuristicContinuity(project, blueprint),
-    source: "heuristic",
-  };
+  const decision = decideHeuristicFallback(attemptContext!, undefined);
+  const result = buildHeuristicContinuity(project, blueprint);
+  result.generation = decision.descriptor;
+  result.snapshotPayload = { ...result.snapshotPayload, source: "heuristic", model: null, generation: decision.descriptor };
+  return { result, source: "heuristic", generation: decision.descriptor };
 }

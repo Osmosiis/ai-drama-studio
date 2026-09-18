@@ -4,6 +4,16 @@ import { z } from "zod";
 import type { HeuristicPlanResult } from "./heuristic-plan.js";
 import { buildHeuristicPlan } from "./heuristic-plan.js";
 import { normalizeStoryText } from "./normalize-story.js";
+import { resolveLanguageModelProvider } from "../providers/language-model-registry.js";
+import type { LanguageModelResolver } from "../providers/language-model-registry.js";
+import { stageAttemptContext } from "../providers/language-model-stage-identities.js";
+import {
+  attachLanguageModelAttemptContext,
+  LanguageModelError,
+  type LanguageModelAttemptObserver,
+  type LanguageModelAttemptContext,
+} from "../providers/language-model.js";
+import { attemptContextFromError, decideHeuristicFallback } from "../providers/language-model-fallback-policy.js";
 
 const LlmEpisodeSchema = z.object({
   title: z.string(),
@@ -27,17 +37,15 @@ const LlmPlanSchema = z.object({
 });
 
 /**
- * If OPENAI_API_KEY is set, asks the model for structured JSON; otherwise returns null (caller uses heuristic).
+ * If a language-model provider is configured, asks it for structured JSON; otherwise returns null.
  */
 export async function tryLlmPlan(
   project: Project,
   profile: DurationProfile,
   normalizedStory: string,
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+  observeAttempt?: LanguageModelAttemptObserver,
 ): Promise<HeuristicPlanResult | null> {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
-
-  const model = process.env.OPENAI_PLANNING_MODEL?.trim() || "gpt-4o-mini";
   const totalParts = profile.totalParts;
   const scenesPerPart = profile.scenesPerPart;
 
@@ -60,43 +68,34 @@ export async function tryLlmPlan(
     },
   });
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.65,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`OpenAI planning failed: ${res.status} ${err.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const raw = data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("OpenAI returned empty content");
-
-  let parsed: z.infer<typeof LlmPlanSchema>;
+  const attemptContext = stageAttemptContext("planning", system, user, { temperature: 0.65 });
+  observeAttempt?.(attemptContext);
+  const resolution = resolver("planning");
+  if (!resolution) return null;
+  const model = resolution.identity.model;
+  let generated;
   try {
-    parsed = LlmPlanSchema.parse(JSON.parse(raw));
-  } catch {
-    return null;
+    generated = await resolution.provider.generate({
+    system,
+    user,
+    schema: LlmPlanSchema,
+    temperature: 0.65,
+    model,
+    ...attemptContext,
+    meaningfulParameters: { temperature: 0.65 },
+    });
+  } catch (error) {
+    throw attachLanguageModelAttemptContext(error, attemptContext);
   }
+  const parsed = generated.value;
 
   if (parsed.episodes.length !== totalParts) {
-    return null;
+    throw new LanguageModelError("Planning output episode count failed domain validation", "schema_validation_failure", {
+      provider: generated.provider,
+      model: generated.model,
+      retryable: false,
+      attemptContext,
+    });
   }
 
   const episodes: HeuristicPlanResult["episodes"] = [];
@@ -104,7 +103,12 @@ export async function tryLlmPlan(
     const ep = parsed.episodes[i]!;
     const partNumber = i + 1;
     if (ep.scenes.length !== scenesPerPart) {
-      return null;
+      throw new LanguageModelError("Planning output scene count failed domain validation", "schema_validation_failure", {
+        provider: generated.provider,
+        model: generated.model,
+        retryable: false,
+        attemptContext,
+      });
     }
     episodes.push({
       meta: {
@@ -127,8 +131,9 @@ export async function tryLlmPlan(
     scenesPerPart: profile.scenesPerPart,
     totalParts: profile.totalParts,
     profileLabel: profile.label,
-    source: "openai",
-    model,
+    source: generated.provider,
+    model: generated.model,
+    generation: generated.generation,
   };
 
   return {
@@ -142,6 +147,7 @@ export async function tryLlmPlan(
     },
     pacingProfile,
     episodes,
+    generation: generated.generation,
   };
 }
 
@@ -149,14 +155,29 @@ export async function tryLlmPlan(
 export async function buildPlanBestEffort(
   project: Project,
   profile: DurationProfile,
-): Promise<{ plan: HeuristicPlanResult; source: "openai" | "heuristic" }> {
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+): Promise<{ plan: HeuristicPlanResult; source: string; generation?: HeuristicPlanResult["generation"] }> {
   const normalizedStory = normalizeStoryText(project.sourceStory);
+  let attemptContext: LanguageModelAttemptContext | undefined;
   try {
-    const llm = await tryLlmPlan(project, profile, normalizedStory);
-    if (llm) return { plan: llm, source: "openai" };
-  } catch {
-    // fall through
+    const llm = await tryLlmPlan(project, profile, normalizedStory, resolver, (context) => {
+      attemptContext = context;
+    });
+    if (llm) return { plan: llm, source: llm.generation?.provider ?? "language_model", generation: llm.generation };
+  } catch (error) {
+    const decision = decideHeuristicFallback(
+      attemptContextFromError(error, attemptContext!),
+      error,
+    );
+    if (!decision.useHeuristic) throw error;
+    const plan = buildHeuristicPlan(project, profile, normalizedStory);
+    plan.generation = decision.descriptor;
+    plan.pacingProfile = { ...plan.pacingProfile, source: "heuristic", model: null, generation: decision.descriptor };
+    return { plan, source: "heuristic", generation: decision.descriptor };
   }
   const plan = buildHeuristicPlan(project, profile, normalizedStory);
-  return { plan, source: "heuristic" };
+  const decision = decideHeuristicFallback(attemptContext!, undefined);
+  plan.generation = decision.descriptor;
+  plan.pacingProfile = { ...plan.pacingProfile, source: "heuristic", model: null, generation: decision.descriptor };
+  return { plan, source: "heuristic", generation: decision.descriptor };
 }

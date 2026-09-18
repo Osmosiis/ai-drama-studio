@@ -1,6 +1,7 @@
 import type { DurationProfile } from "./duration-profile.js";
 import type { Project } from "@prisma/client";
 import { getTemplateForDuration, beatTypeForSceneIndex } from "../story-performance/pacing-templates.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type PlannedEpisodeSeed = {
   partNumber: number;
@@ -22,6 +23,7 @@ export type HeuristicPlanResult = {
   dramaticArc: Record<string, unknown>;
   pacingProfile: Record<string, unknown>;
   episodes: { meta: PlannedEpisodeSeed; scenes: PlannedSceneSeed[] }[];
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 const ARC_BEATS = ["hook", "conflict", "escalation", "twist", "payoff"] as const;

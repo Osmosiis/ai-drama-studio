@@ -1,10 +1,12 @@
 import { prisma } from "../lib/prisma.js";
 import { enhanceScriptPatchesForPhase12 } from "../story-performance/phase12-script-integration.js";
 import { buildScriptBestEffort } from "./llm-script.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type RunScriptResult = {
   sceneCount: number;
-  source: "openai" | "heuristic";
+  source: string;
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 export async function runScriptForProject(projectId: string): Promise<RunScriptResult> {
@@ -67,5 +69,6 @@ export async function runScriptForProject(projectId: string): Promise<RunScriptR
   return {
     sceneCount: result.scenePatches.length,
     source,
+    generation: result.generation,
   };
 }

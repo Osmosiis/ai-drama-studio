@@ -1,13 +1,15 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { buildContinuityBestEffort } from "./llm-continuity.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type RunContinuityResult = {
   characterCount: number;
   locationCount: number;
   continuitySnapshotId: string;
   seriesStateId: string;
-  source: "openai" | "heuristic";
+  source: string;
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 function jsonValue(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
@@ -116,5 +118,5 @@ export async function runContinuityForProject(
     };
   });
 
-  return { ...out, source };
+  return { ...out, source, generation: result.generation };
 }

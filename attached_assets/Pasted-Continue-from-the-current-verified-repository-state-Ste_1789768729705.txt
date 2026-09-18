@@ -1,0 +1,364 @@
+Continue from the current verified repository state.
+
+Step 1 — scene-image provider independence — is complete.
+
+Step 2 — audio/TTS provider independence — is complete.
+
+Implement only the next bounded architectural migration:
+
+Step 3 — Generic Language Model / Text Intelligence Provider Boundary
+
+Goal
+
+Remove direct provider coupling from the engine’s text-intelligence stages while preserving existing behavior.
+
+The engine must be able to change language-model providers or models through adapters/configuration without rewriting story-planning or scripting logic.
+
+Do not migrate video generation in this task.
+
+Do not redesign the existing planning, continuity, scripting, or scene-planning functionality.
+
+The intended architecture is:
+
+Story/Planning/Script Stage
+→ generic language_model capability
+→ provider registry/resolver
+→ selected adapter
+→ provider-specific implementation
+
+Provider names must not be part of core story logic.
+
+⸻
+
+1. Scope
+
+Audit and migrate the provider-dependent language-model calls currently used by:
+
+* story planning
+* continuity generation
+* script generation
+* scene planning
+
+Known areas include:
+
+* backend/src/planning/llm-plan.ts
+* backend/src/planning/run-planning.ts
+* backend/src/continuity/llm-continuity.ts
+* backend/src/continuity/run-continuity.ts
+* backend/src/script/llm-script.ts
+* backend/src/script/run-script.ts
+* backend/src/scene-planning/llm-scene-planning.ts
+* backend/src/scene-planning/run-scene-planning.ts
+
+Inspect the repository rather than assuming this list is exhaustive.
+
+⸻
+
+2. Preserve Current Behavior
+
+Before migration, add characterization coverage for existing LLM-backed behavior.
+
+Preserve:
+
+* story normalization
+* story blueprint generation
+* episode planning
+* scene distribution
+* continuity extraction
+* character/location continuity
+* narration generation
+* dialogue generation
+* scene prompt generation
+* fallback behavior
+* heuristic/non-LLM paths
+* structured JSON outputs
+* duration-aware planning
+* current TikTok/story-performance logic
+* repair and retry semantics
+* existing prompt semantics
+
+Do not rewrite prompts merely because they could be improved.
+
+This task is architectural separation, not prompt optimization.
+
+⸻
+
+3. Generic Language Model Capability
+
+Create a provider-neutral contract for language-model execution.
+
+Use the shared provider architecture established in Steps 1 and 2 where appropriate.
+
+Do not create an unrelated third provider framework.
+
+The generic request should support, where applicable:
+
+* system/instruction content
+* user/input content
+* structured-output schema
+* temperature or equivalent creativity policy
+* token/output limits
+* language
+* stage/purpose
+* model requirements
+* retry metadata
+* tracing/correlation metadata
+
+Avoid exposing vendor-specific request types to core stages.
+
+⸻
+
+4. Structured Output
+
+Structured output is critical to this engine.
+
+The generic capability must support the engine requesting validated structured results for things such as:
+
+* story blueprints
+* character definitions
+* location definitions
+* continuity state
+* scripts
+* scene plans
+
+Provider-specific structured-output mechanisms belong inside adapters.
+
+The core engine should provide its schema/contract and receive a normalized validated result.
+
+Do not allow provider-specific JSON/schema syntax to leak into planning or scripting stages.
+
+⸻
+
+5. Provider Adapter
+
+Wrap the existing production language-model implementation as an adapter.
+
+Preserve existing environment variables during compatibility migration.
+
+Provider-specific:
+
+* API client
+* endpoint
+* model names
+* authentication
+* response parsing
+* vendor errors
+
+must remain inside the adapter/configuration layer.
+
+After this migration, adding another language-model provider should require:
+
+1. implementing an adapter
+2. registering/configuring it
+
+It should not require changes to planning, continuity, script, or scene-planning business logic.
+
+⸻
+
+6. Heuristic/Fallback Paths
+
+Preserve existing heuristic or deterministic fallback behavior.
+
+Do not disguise heuristic output as AI-provider output.
+
+Provenance must distinguish:
+
+* actual language-model provider/model used
+* heuristic generation
+* fallback path
+* reason for fallback
+
+Retryable provider failures may invoke configured fallback behavior.
+
+Non-retryable failures must follow normalized provider failure policy.
+
+⸻
+
+7. Normalized Failure Model
+
+Reuse the provider error model established in the existing provider framework.
+
+Normalize relevant failures such as:
+
+* configuration error
+* authentication error
+* invalid request
+* malformed structured output
+* schema validation failure
+* rate limit
+* timeout
+* provider unavailable
+* context/input limit
+* retryable generation failure
+* non-retryable generation failure
+
+Core story stages must not parse vendor-specific errors.
+
+⸻
+
+8. Provider and Model Independence
+
+Do not hard-code the engine around:
+
+* OpenAI
+* a particular model family
+* a particular context-window size
+* a particular structured-output API
+
+The capability should allow future providers/models to expose metadata such as:
+
+* supported structured output
+* context limits
+* output limits
+* multimodal support if later required
+* tool/function support if later required
+
+Only capabilities actually needed today must be implemented now.
+
+Do not over-engineer unused functionality.
+
+⸻
+
+9. Prompt Ownership
+
+Prompts remain owned by the engine.
+
+A provider adapter may translate formatting requirements, but providers must not own business-level prompts.
+
+Where prompts are currently embedded in provider-specific files, separate provider transport concerns from story/prompt concerns without changing their intended behavior.
+
+Do not undertake a broad prompt-registry rewrite unless required for provider independence.
+
+Document remaining embedded prompt debt separately.
+
+⸻
+
+10. Cache and Provenance
+
+Where LLM outputs are cached or persisted, identity must account for relevant inputs such as:
+
+* capability
+* stage/purpose
+* provider
+* model
+* configuration fingerprint
+* prompt/version identity
+* structured-output schema/version
+* meaningful generation parameters
+* source input
+
+A result from one provider/model/configuration must not be incorrectly represented as another.
+
+Preserve compatibility with existing persisted projects where possible.
+
+⸻
+
+11. Tests
+
+Add characterization, adapter, registry, and integration coverage.
+
+At minimum test:
+
+1. existing provider adapter satisfies generic contract
+2. registry resolves configured LLM provider
+3. heuristic/fallback behavior remains intact
+4. provider failures normalize correctly
+5. non-retryable failures do not incorrectly retry
+6. structured-output validation works
+7. malformed provider output fails predictably
+8. planning works through generic capability
+9. continuity works through generic capability
+10. script generation works through generic capability
+11. scene planning works through generic capability
+12. provider/model/config changes affect provenance/cache identity where applicable
+13. existing image-provider tests still pass
+14. existing audio-provider tests still pass
+
+Do not require paid live-provider calls in automated tests.
+
+Use deterministic adapters/fakes for integration testing.
+
+⸻
+
+12. Do Not Migrate Subtitles
+
+Subtitle generation should remain engine-owned and deterministic for now.
+
+Do not introduce a subtitle provider abstraction in this task.
+
+The normalized audio timing contract from Step 2 should remain the input boundary for subtitle generation.
+
+⸻
+
+13. Do Not Migrate Video Yet
+
+Do not modify performance/video-generation provider architecture in this task.
+
+That is the next major generative capability after this language-model migration is verified.
+
+⸻
+
+Verification
+
+Run:
+
+* pnpm test
+* backend typecheck
+* workspace typecheck
+* build
+* Prisma validation
+* git diff --check
+
+All image and audio provider tests must continue to pass.
+
+⸻
+
+Completion Report
+
+Return:
+
+A. Files changed
+
+List every file added or modified.
+
+B. Architecture
+
+Show the final LLM dependency flow.
+
+C. Migrated stages
+
+State exactly which planning/continuity/script/scene-planning paths now use the generic capability.
+
+D. Compatibility
+
+Explain how existing output behavior and fallback paths were preserved.
+
+E. Structured output
+
+Explain how provider-independent schema validation works.
+
+F. Prompt ownership
+
+Explain what remains engine-owned versus provider-specific.
+
+G. Cache and provenance
+
+Explain provider/model/configuration identity.
+
+H. Tests
+
+Provide exact executable results.
+
+I. Remaining provider coupling
+
+Identify every remaining direct provider dependency.
+
+J. Issues discovered
+
+Document architectural or behavioral issues encountered.
+
+K. Recommended next step
+
+Recommend the next bounded migration.
+
+Do not implement video generation or another capability yet.

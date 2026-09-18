@@ -8,6 +8,7 @@ import type {
   StoryBlueprint,
 } from "@prisma/client";
 import { normalizeStoryText } from "../planning/normalize-story.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type ScriptScenePatch = {
   sceneId: string;
@@ -19,6 +20,7 @@ export type ScriptScenePatch = {
 
 export type HeuristicScriptResult = {
   scenePatches: ScriptScenePatch[];
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 function estimateDurationPerScene(

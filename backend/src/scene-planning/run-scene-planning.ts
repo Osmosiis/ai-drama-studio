@@ -1,10 +1,12 @@
 import { prisma } from "../lib/prisma.js";
 import { buildScenePlanningBestEffort } from "./llm-scene-planning.js";
 import { validateScenePlanningOrThrow } from "./validate-scene-planning.js";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 
 export type RunScenePlanningResult = {
   sceneCount: number;
-  source: "openai" | "heuristic";
+  source: string;
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 export async function runScenePlanningForProject(
@@ -82,5 +84,5 @@ export async function runScenePlanningForProject(
     }
   });
 
-  return { sceneCount: result.scenePatches.length, source };
+  return { sceneCount: result.scenePatches.length, source, generation: result.generation };
 }

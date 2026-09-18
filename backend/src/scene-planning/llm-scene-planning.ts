@@ -12,6 +12,16 @@ import {
   buildHeuristicScenePlanning,
   type HeuristicScenePlanningResult,
 } from "./heuristic-scene-planning.js";
+import { resolveLanguageModelProvider } from "../providers/language-model-registry.js";
+import type { LanguageModelResolver } from "../providers/language-model-registry.js";
+import { stageAttemptContext } from "../providers/language-model-stage-identities.js";
+import {
+  attachLanguageModelAttemptContext,
+  LanguageModelError,
+  type LanguageModelAttemptObserver,
+  type LanguageModelAttemptContext,
+} from "../providers/language-model.js";
+import { attemptContextFromError, decideHeuristicFallback } from "../providers/language-model-fallback-policy.js";
 
 const LlmScenePlanSchema = z.object({
   sceneId: z.string().uuid(),
@@ -36,16 +46,9 @@ export async function tryLlmScenePlanning(
   characters: Character[],
   locations: Location[],
   seriesState: SeriesState | null,
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+  observeAttempt?: LanguageModelAttemptObserver,
 ): Promise<HeuristicScenePlanningResult | null> {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
-
-  const model =
-    process.env.OPENAI_SCENE_PLANNER_MODEL?.trim() ||
-    process.env.OPENAI_SCRIPT_MODEL?.trim() ||
-    process.env.OPENAI_PLANNING_MODEL?.trim() ||
-    "gpt-4o-mini";
-
   const sceneInputs = episodes.flatMap((ep) =>
     ep.scenes.map((sc) => ({
       sceneId: sc.id,
@@ -89,57 +92,54 @@ export async function tryLlmScenePlanning(
     },
   });
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.5,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a scene planner for vertical drama. Output only valid JSON. Keep prompts concise, continuity-aware, and retry-ready.",
-        },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`OpenAI scene planning failed: ${res.status} ${err.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const raw = data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("OpenAI returned empty content");
-
-  let parsed: z.infer<typeof LlmResponseSchema>;
+  const system =
+    "You are a scene planner for vertical drama. Output only valid JSON. Keep prompts concise, continuity-aware, and retry-ready.";
+  const attemptContext = stageAttemptContext("scene_planning", system, user, { temperature: 0.5 });
+  observeAttempt?.(attemptContext);
+  const resolution = resolver("scene_planning");
+  if (!resolution) return null;
+  const model = resolution.identity.model;
+  let generated;
   try {
-    parsed = LlmResponseSchema.parse(JSON.parse(raw));
-  } catch {
-    return null;
+    generated = await resolution.provider.generate({
+    system,
+    user,
+    schema: LlmResponseSchema,
+    temperature: 0.5,
+    model,
+    ...attemptContext,
+    meaningfulParameters: { temperature: 0.5 },
+    });
+  } catch (error) {
+    throw attachLanguageModelAttemptContext(error, attemptContext);
   }
+  const parsed = generated.value;
 
   const inputIds = new Set(sceneInputs.map((s) => s.sceneId));
-  if (parsed.scenes.length !== sceneInputs.length) return null;
-  if (!parsed.scenes.every((s) => inputIds.has(s.sceneId))) return null;
+  if (
+    parsed.scenes.length !== sceneInputs.length ||
+    !parsed.scenes.every((s) => inputIds.has(s.sceneId)) ||
+    new Set(parsed.scenes.map((s) => s.sceneId)).size !== parsed.scenes.length
+  ) {
+    throw new LanguageModelError("Scene-planning output scene IDs failed domain validation", "schema_validation_failure", {
+      provider: generated.provider,
+      model: generated.model,
+      retryable: false,
+      attemptContext,
+    });
+  }
 
   return {
+    generation: generated.generation,
     scenePatches: parsed.scenes.map((s) => ({
       sceneId: s.sceneId,
       prompt: s.prompt,
       fallbackPrompt: s.fallbackPrompt,
       motionPlan: {
-        source: "openai",
-        model,
+        ...(s.motionPlan ?? {}),
+        source: generated.provider,
+        model: generated.model,
+        generation: generated.generation,
         shotType: s.shotType,
         cameraMove: s.cameraMove,
         transitionHint: s.transitionHint,
@@ -159,7 +159,6 @@ export async function tryLlmScenePlanning(
             motion_mismatch: "simplify camera move and transition",
           },
         },
-        ...(s.motionPlan ?? {}),
       },
     })),
   };
@@ -172,7 +171,9 @@ export async function buildScenePlanningBestEffort(
   characters: Character[],
   locations: Location[],
   seriesState: SeriesState | null,
-): Promise<{ result: HeuristicScenePlanningResult; source: "openai" | "heuristic" }> {
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+): Promise<{ result: HeuristicScenePlanningResult; source: string; generation?: HeuristicScenePlanningResult["generation"] }> {
+  let attemptContext: LanguageModelAttemptContext | undefined;
   try {
     const llm = await tryLlmScenePlanning(
       project,
@@ -181,21 +182,28 @@ export async function buildScenePlanningBestEffort(
       characters,
       locations,
       seriesState,
+      resolver,
+      (context) => {
+        attemptContext = context;
+      },
     );
-    if (llm) return { result: llm, source: "openai" };
-  } catch {
-    // fall through
+    if (llm) return { result: llm, source: llm.generation?.provider ?? "language_model", generation: llm.generation };
+  } catch (error) {
+    const decision = decideHeuristicFallback(attemptContextFromError(error, attemptContext!), error);
+    const result = buildHeuristicScenePlanning(project, blueprint, episodes, characters, locations, seriesState);
+    result.generation = decision.descriptor;
+    result.scenePatches = result.scenePatches.map((patch) => ({
+      ...patch,
+      motionPlan: { ...patch.motionPlan, source: "heuristic", model: null, generation: decision.descriptor },
+    }));
+    return { result, source: "heuristic", generation: decision.descriptor };
   }
-
-  return {
-    result: buildHeuristicScenePlanning(
-      project,
-      blueprint,
-      episodes,
-      characters,
-      locations,
-      seriesState,
-    ),
-    source: "heuristic",
-  };
+  const decision = decideHeuristicFallback(attemptContext!, undefined);
+  const result = buildHeuristicScenePlanning(project, blueprint, episodes, characters, locations, seriesState);
+  result.generation = decision.descriptor;
+  result.scenePatches = result.scenePatches.map((patch) => ({
+    ...patch,
+    motionPlan: { ...patch.motionPlan, source: "heuristic", model: null, generation: decision.descriptor },
+  }));
+  return { result, source: "heuristic", generation: decision.descriptor };
 }

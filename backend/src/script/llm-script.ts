@@ -13,6 +13,16 @@ import {
   buildHeuristicScript,
   type HeuristicScriptResult,
 } from "./heuristic-script.js";
+import { resolveLanguageModelProvider } from "../providers/language-model-registry.js";
+import type { LanguageModelResolver } from "../providers/language-model-registry.js";
+import { stageAttemptContext } from "../providers/language-model-stage-identities.js";
+import {
+  attachLanguageModelAttemptContext,
+  LanguageModelError,
+  type LanguageModelAttemptObserver,
+  type LanguageModelAttemptContext,
+} from "../providers/language-model.js";
+import { attemptContextFromError, decideHeuristicFallback } from "../providers/language-model-fallback-policy.js";
 
 const LlmSceneSchema = z.object({
   sceneId: z.string().uuid(),
@@ -35,15 +45,9 @@ export async function tryLlmScript(
   characters: Character[],
   locations: Location[],
   seriesState: SeriesState | null,
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+  observeAttempt?: LanguageModelAttemptObserver,
 ): Promise<HeuristicScriptResult | null> {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
-
-  const model =
-    process.env.OPENAI_SCRIPT_MODEL?.trim() ||
-    process.env.OPENAI_PLANNING_MODEL?.trim() ||
-    "gpt-4o-mini";
-
   const sceneInputs = episodes.flatMap((ep) =>
     ep.scenes.map((sc) => ({
       sceneId: sc.id,
@@ -85,52 +89,51 @@ export async function tryLlmScript(
     },
   });
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.55,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`OpenAI script generation failed: ${res.status} ${err.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const raw = data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("OpenAI returned empty content");
-
-  let parsed: z.infer<typeof LlmScriptSchema>;
+  const attemptContext = stageAttemptContext("script", system, user, { temperature: 0.55 });
+  observeAttempt?.(attemptContext);
+  const resolution = resolver("script");
+  if (!resolution) return null;
+  const model = resolution.identity.model;
+  let generated;
   try {
-    parsed = LlmScriptSchema.parse(JSON.parse(raw));
-  } catch {
-    return null;
+    generated = await resolution.provider.generate({
+    system,
+    user,
+    schema: LlmScriptSchema,
+    temperature: 0.55,
+    model,
+    ...attemptContext,
+    meaningfulParameters: { temperature: 0.55 },
+    });
+  } catch (error) {
+    throw attachLanguageModelAttemptContext(error, attemptContext);
   }
+  const parsed = generated.value;
 
   const inputIds = new Set(sceneInputs.map((s) => s.sceneId));
-  if (parsed.scenes.length !== sceneInputs.length) return null;
-  if (!parsed.scenes.every((s) => inputIds.has(s.sceneId))) return null;
+  if (
+    parsed.scenes.length !== sceneInputs.length ||
+    !parsed.scenes.every((s) => inputIds.has(s.sceneId)) ||
+    new Set(parsed.scenes.map((s) => s.sceneId)).size !== parsed.scenes.length
+  ) {
+    throw new LanguageModelError("Script output scene IDs failed domain validation", "schema_validation_failure", {
+      provider: generated.provider,
+      model: generated.model,
+      retryable: false,
+      attemptContext,
+    });
+  }
 
   return {
+    generation: generated.generation,
     scenePatches: parsed.scenes.map((s) => ({
       sceneId: s.sceneId,
       prompt: s.prompt,
       fallbackPrompt: s.fallbackPrompt,
       audioPlan: {
-        source: "openai",
-        model,
+        source: generated.provider,
+        model: generated.model,
+        generation: generated.generation,
         mode: "narration_dialogue",
         sourceLanguage: project.sourceLanguage,
         targetLanguage: project.targetLanguage,
@@ -142,8 +145,9 @@ export async function tryLlmScript(
         continuityShaped: !!seriesState,
       },
       subtitlePlan: {
-        source: "openai",
-        model,
+        source: generated.provider,
+        model: generated.model,
+        generation: generated.generation,
         language: project.targetLanguage,
         lines: s.subtitleLines,
         adaptationNotes:
@@ -162,7 +166,9 @@ export async function buildScriptBestEffort(
   characters: Character[],
   locations: Location[],
   seriesState: SeriesState | null,
-): Promise<{ result: HeuristicScriptResult; source: "openai" | "heuristic" }> {
+  resolver: LanguageModelResolver = resolveLanguageModelProvider,
+): Promise<{ result: HeuristicScriptResult; source: string; generation?: HeuristicScriptResult["generation"] }> {
+  let attemptContext: LanguageModelAttemptContext | undefined;
   try {
     const llm = await tryLlmScript(
       project,
@@ -171,21 +177,30 @@ export async function buildScriptBestEffort(
       characters,
       locations,
       seriesState,
+      resolver,
+      (context) => {
+        attemptContext = context;
+      },
     );
-    if (llm) return { result: llm, source: "openai" };
-  } catch {
-    // fall through
+    if (llm) return { result: llm, source: llm.generation?.provider ?? "language_model", generation: llm.generation };
+  } catch (error) {
+    const decision = decideHeuristicFallback(attemptContextFromError(error, attemptContext!), error);
+    const result = buildHeuristicScript(project, blueprint, episodes, characters, locations, seriesState);
+    result.generation = decision.descriptor;
+    result.scenePatches = result.scenePatches.map((patch) => ({
+      ...patch,
+      audioPlan: { ...patch.audioPlan, source: "heuristic", model: null, generation: decision.descriptor },
+      subtitlePlan: { ...patch.subtitlePlan, source: "heuristic", model: null, generation: decision.descriptor },
+    }));
+    return { result, source: "heuristic", generation: decision.descriptor };
   }
-
-  return {
-    result: buildHeuristicScript(
-      project,
-      blueprint,
-      episodes,
-      characters,
-      locations,
-      seriesState,
-    ),
-    source: "heuristic",
-  };
+  const decision = decideHeuristicFallback(attemptContext!, undefined);
+  const result = buildHeuristicScript(project, blueprint, episodes, characters, locations, seriesState);
+  result.generation = decision.descriptor;
+  result.scenePatches = result.scenePatches.map((patch) => ({
+    ...patch,
+    audioPlan: { ...patch.audioPlan, source: "heuristic", model: null, generation: decision.descriptor },
+    subtitlePlan: { ...patch.subtitlePlan, source: "heuristic", model: null, generation: decision.descriptor },
+  }));
+  return { result, source: "heuristic", generation: decision.descriptor };
 }

@@ -1,4 +1,5 @@
 import type { Project, StoryBlueprint } from "@prisma/client";
+import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
 import { normalizeStoryText } from "../planning/normalize-story.js";
 
 export type CharacterSeed = {
@@ -30,6 +31,7 @@ export type HeuristicContinuityResult = {
   wardrobeStates: Record<string, unknown>;
   locationStates: Record<string, unknown>;
   snapshotPayload: Record<string, unknown>;
+  generation?: LanguageModelGenerationDescriptor;
 };
 
 const STOP = new Set(
