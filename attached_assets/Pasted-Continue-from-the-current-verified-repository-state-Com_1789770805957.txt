@@ -1,0 +1,464 @@
+Continue from the current verified repository state.
+
+Completed and closed:
+
+* Step 1 — generic image provider boundary
+* Step 2 — generic audio/TTS provider boundary
+* Step 3 — generic language-model provider boundary
+
+Implement only the next bounded migration:
+
+Step 4 — Generic Performance/Video Generation Provider Boundary
+
+Goal
+
+Migrate the existing performance/video-generation path to the same provider-independent architecture now proven for image, audio, and language-model capabilities.
+
+Do not add or select a new production video vendor merely for this task.
+
+The objective is architectural separation first.
+
+Target dependency flow:
+
+Core performance/video stage
+→ generic video_generation capability
+→ provider registry/resolver
+→ selected adapter
+→ provider-specific implementation
+
+The core pipeline must not depend directly on OpenAI or any future video provider.
+
+⸻
+
+1. Audit Existing Video Path First
+
+Inspect the full current performance/video implementation before refactoring.
+
+Known areas include:
+
+* backend/src/performance-video/openai-video-generation.ts
+* backend/src/performance-video/provider-performance-video-generation.ts
+* backend/src/performance-video/run-performance-generation.ts
+
+Also inspect:
+
+* video planning
+* scene selection
+* image-conditioned generation
+* duration handling
+* prompt construction
+* source/reference image handling
+* cache identity
+* asset persistence
+* active asset pointers
+* validation
+* retry
+* repair
+* budget policy
+* FFmpeg assembly consumption
+
+Do not assume the known file list is exhaustive.
+
+⸻
+
+2. Characterize Current Behavior
+
+Before changing provider architecture, add tests that preserve existing video behavior.
+
+Cover at minimum:
+
+* existing OpenAI performance-video path
+* current off, stub, and provider selection behavior
+* image-to-video or reference-image behavior if present
+* prompt handling
+* duration handling
+* aspect ratio assumptions
+* generated video asset persistence
+* cache behavior
+* versioning
+* SceneActiveAsset
+* validation
+* retry behavior
+* selective scene repair
+* performance-video still skipping
+* budget handling
+* FFmpeg assembly compatibility
+* fallback behavior
+
+Do not change product behavior during this migration unless required to make the provider boundary correct.
+
+⸻
+
+3. Define Generic Video Generation Capability
+
+Create a provider-neutral capability.
+
+Use a generic capability name such as:
+
+video_generation
+
+The request should represent engine needs rather than vendor APIs.
+
+Support, where applicable:
+
+* scene ID
+* project/run identity
+* visual prompt
+* negative prompt if the engine uses one
+* target duration
+* aspect ratio
+* dimensions/profile
+* source/reference image assets
+* character/location continuity references
+* motion plan
+* camera movement
+* shot type
+* emotional direction
+* quality/profile requirements
+* seed where supported
+* retry variant
+* provider-independent generation metadata
+
+Do not require all providers to support every field.
+
+Capability metadata should describe supported features.
+
+⸻
+
+4. Video Provider Capability Metadata
+
+Design provider capability metadata so the router can eventually understand differences such as:
+
+* text-to-video support
+* image-to-video support
+* reference image support
+* supported aspect ratios
+* supported duration ranges
+* resolution options
+* audio generation support if a provider has it
+* seed support
+* camera/motion controls
+* asynchronous generation
+* polling/webhook support
+
+The core engine must not encode these as vendor-name conditionals.
+
+The capability model should allow the router to decide whether a provider can satisfy a scene request.
+
+Do not over-engineer capabilities that are not needed by the current engine, but do not block them.
+
+⸻
+
+5. Provider Registry / Resolver
+
+Create or extend the shared provider architecture for video generation.
+
+The registry should eventually support:
+
+capability
+→ primary provider
+→ fallback provider(s)
+→ model
+→ provider configuration
+→ project override
+→ scene override
+
+Use the same architectural principles already proven in Steps 1–3.
+
+Do not create a separate incompatible video-provider framework.
+
+⸻
+
+6. Wrap Existing Video Implementations
+
+Wrap the current video implementations as adapters.
+
+That includes the existing OpenAI implementation and any meaningful stub/off behavior where appropriate.
+
+Provider-specific concerns must stay inside the adapter/configuration layer:
+
+* API endpoint
+* authentication
+* vendor request body
+* model naming
+* provider job IDs
+* polling
+* response parsing
+* status values
+* vendor errors
+
+The core performance-video stage must consume only normalized video-generation requests/results.
+
+After this migration, adding another provider should require:
+
+1. implementing an adapter
+2. registering/configuring it
+
+It should not require editing core orchestration or scene business logic.
+
+⸻
+
+7. Asynchronous Provider Jobs
+
+Video providers often return long-running jobs.
+
+The normalized result/adapter contract should support asynchronous provider behavior.
+
+Represent generically:
+
+* provider job ID
+* submitted
+* processing
+* succeeded
+* failed
+* cancelled
+* provider progress when available
+
+Do not hard-code OpenAI status names into core logic.
+
+If the existing pipeline currently waits synchronously, preserve that behavior for compatibility during this task unless changing it is necessary.
+
+Do not implement the full durable worker/queue system yet.
+
+The contract, however, must not prevent later durable polling/webhook execution.
+
+⸻
+
+8. Producer Identity and Provenance
+
+The actual adapter that produces a video must control provenance.
+
+Record at minimum:
+
+* capability
+* provider
+* model
+* configuration fingerprint
+* route/fallback fingerprint
+* provider job ID where applicable
+* request identity
+* output metadata
+* normalized warnings
+* fallback reason
+* actual producer
+
+Never attribute fallback output to the primary provider.
+
+⸻
+
+9. Cache Identity
+
+Video cache identity must account for meaningful generation inputs.
+
+At minimum:
+
+* video-generation capability
+* actual routing configuration
+* provider/model/config
+* source image/reference identity
+* prompt
+* duration
+* aspect ratio
+* motion/camera plan
+* retry variant
+* relevant continuity inputs
+* generation profile
+
+A video produced under one provider/model/configuration must not be silently reused as though it came from another.
+
+Preserve existing cache compatibility where safely possible.
+
+⸻
+
+10. Error Normalization
+
+Reuse the existing normalized provider error architecture.
+
+Video adapters should normalize relevant failures such as:
+
+* configuration error
+* authentication error
+* invalid request
+* unsupported capability
+* unsupported duration
+* unsupported aspect ratio
+* source/reference asset invalid
+* rate limit
+* timeout
+* provider unavailable
+* moderation/safety rejection where applicable
+* provider job failure
+* retryable generation failure
+* non-retryable generation failure
+
+Core performance/video logic must not inspect vendor-specific error payloads.
+
+⸻
+
+11. Fallback Routing
+
+The architecture must support future scene-level behavior such as:
+
+Scene 4
+→ primary video provider
+→ retry
+→ fallback video provider
+→ validate
+
+Do not regenerate successful scenes.
+
+Fallback must remain scene/asset scoped.
+
+Do not silently switch to a still image or a different media type unless explicit engine policy allows it.
+
+The fallback decision and reason must be recorded.
+
+⸻
+
+12. Deterministic Integration Coverage
+
+Add integration coverage without requiring paid/live external generation.
+
+Use a deterministic fake video-generation adapter through the generic registry.
+
+Verify at minimum:
+
+1. project/episode/scene setup
+2. generic video capability resolution
+3. deterministic adapter execution
+4. video asset persistence
+5. monotonic asset versioning
+6. active asset creation/replacement
+7. cache reuse without another provider call
+8. provider job ID persistence if applicable
+9. failed generation
+10. retry behavior
+11. fallback producer attribution
+12. selective failed-scene repair
+13. successful scenes remain untouched
+14. assembly can consume the resulting video asset
+15. validation still operates on generated video
+16. database/generated-file cleanup
+
+⸻
+
+13. Do Not Add a New Production Video Provider Yet
+
+This task is architectural migration.
+
+Do not integrate Higgsfield, Runway, ElevenLabs video, or another external vendor unless such an implementation already exists in the repository.
+
+The purpose is to make those integrations simple later.
+
+We will choose and add production providers only after the generic video boundary is verified.
+
+⸻
+
+14. Do Not Change FFmpeg Assembly
+
+FFmpeg remains the deterministic assembly layer.
+
+Do not redesign or replace assembly in this task.
+
+The output of video generation must remain compatible with the existing assembly pipeline.
+
+⸻
+
+15. Do Not Change the 60-Second Product Profile Yet
+
+Do not hard-code 60 seconds into video generation.
+
+Use existing project/scene duration inputs.
+
+The dedicated TikTok production profile will be formalized after provider architecture and routing are stable.
+
+⸻
+
+16. Regression Requirements
+
+Do not break:
+
+* generic image provider architecture
+* generic audio/TTS provider architecture
+* generic language-model provider architecture
+* existing planning
+* continuity
+* script generation
+* scene planning
+* subtitles
+* image pipeline
+* audio pipeline
+* validation
+* selective repair
+* budgets
+* active asset pointers
+* FFmpeg assembly
+* current illustrated pipeline
+* existing projects/database records
+
+⸻
+
+17. Verification
+
+Run and report:
+
+* pnpm test
+* backend typecheck
+* workspace typecheck
+* build
+* Prisma validation
+* git diff --check
+
+All Step 1–3 tests must continue to pass.
+
+⸻
+
+Completion Report
+
+Return:
+
+A. Files changed
+
+List every added or modified file.
+
+B. Architecture
+
+Show the final video-generation dependency flow.
+
+C. Existing behavior preserved
+
+Explain current OpenAI/stub/off compatibility.
+
+D. Capability model
+
+Explain how provider feature differences are represented generically.
+
+E. Async job model
+
+Explain normalized provider job/status behavior.
+
+F. Cache and provenance
+
+Explain identity, fallback attribution, and route fingerprints.
+
+G. Tests
+
+Provide exact executable results.
+
+H. Remaining provider coupling
+
+List any direct provider dependencies remaining after this migration.
+
+I. Issues discovered
+
+Document architectural or behavioral issues found during executable review.
+
+J. Step 4 closure
+
+State whether the generic video-generation boundary is fully verified.
+
+K. Recommended next step
+
+Recommend the next bounded implementation task.
+
+Do not implement the next task.
