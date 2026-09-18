@@ -21,6 +21,8 @@ export type OpenAiVideoGenResult = {
   absolutePath: string;
   bytes: number;
   generationModel: string;
+  providerJobId?: string;
+  jobStatus?: "submitted" | "processing" | "succeeded" | "failed" | "cancelled";
 };
 
 type VideoPayload = Record<string, unknown>;
@@ -136,6 +138,7 @@ export async function generateOpenAiPerformanceVideoFile(
   }
 
   let buffer: Buffer;
+  let providerJobId: string | undefined;
 
   const immediateUrl = urlFromPayload(json);
   const immediateB64 = b64FromPayload(json);
@@ -145,6 +148,7 @@ export async function generateOpenAiPerformanceVideoFile(
     buffer = Buffer.from(immediateB64, "base64");
   } else {
     const id = typeof json.id === "string" ? json.id : null;
+    providerJobId = id ?? undefined;
     const status = statusFromPayload(json);
     const pending = status === "queued" || status === "in_progress" || status === "processing";
     if (!id || !pending) {
@@ -221,5 +225,7 @@ export async function generateOpenAiPerformanceVideoFile(
     absolutePath: abs,
     bytes: buffer.byteLength,
     generationModel: input.model,
+    providerJobId,
+    jobStatus: "succeeded",
   };
 }

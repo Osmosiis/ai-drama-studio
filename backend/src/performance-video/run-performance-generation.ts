@@ -13,6 +13,8 @@ import {
   PerformanceVideoError,
   PerformanceVideoFailureCode,
 } from "./performance-video-errors.js";
+import { resolveVideoGenerationProvider } from "../providers/video-generation-registry.js";
+import type { VideoGenerationProvider } from "../providers/video-generation.js";
 import {
   generatePerformanceVideoClip,
   performanceProviderConfiguredForStrictRun,
@@ -50,17 +52,17 @@ type AssetRow = NonNullable<Awaited<ReturnType<typeof prisma.asset.findFirst>>>;
 
 function fixReusableReturn(
   rows: AssetRow[],
-  cacheKey: string,
+  cacheKeys: string[],
 ): AssetRow | null {
   return (
     rows.find((a) => {
       const m = asObj(a.metadata);
-      return m && typeof m.cacheKey === "string" && m.cacheKey === cacheKey;
+      return m && typeof m.cacheKey === "string" && cacheKeys.includes(m.cacheKey);
     }) ?? null
   );
 }
 
-async function findReusableReadyPerformance(sceneId: string, cacheKey: string): Promise<AssetRow | null> {
+async function findReusableReadyPerformance(sceneId: string, cacheKeys: string[]): Promise<AssetRow | null> {
   const rows = await prisma.asset.findMany({
     where: {
       ownerType: "scene",
@@ -70,12 +72,12 @@ async function findReusableReadyPerformance(sceneId: string, cacheKey: string): 
     },
     orderBy: [{ version: "desc" }, { createdAt: "desc" }],
   });
-  return fixReusableReturn(rows, cacheKey);
+  return fixReusableReturn(rows, cacheKeys);
 }
 
 export async function runPerformanceGenerationForProject(
   projectId: string,
-  options: { runId?: string; onlyFailedScenes?: boolean } = {},
+  options: { runId?: string; onlyFailedScenes?: boolean; provider?: VideoGenerationProvider } = {},
 ): Promise<RunPerformanceGenerationResult> {
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = getBudgetPolicy();
@@ -105,7 +107,7 @@ export async function runPerformanceGenerationForProject(
     !performanceProviderConfiguredForStrictRun()
   ) {
     throw new PerformanceVideoError(
-      "Performance video mode requires a working provider in production (e.g. PERFORMANCE_VIDEO_PROVIDER=openai with OPENAI_API_KEY). stub/off are not allowed.",
+      "Performance video mode requires a configured performance video provider in production; disabled and stub providers are not allowed.",
       PerformanceVideoFailureCode.PROVIDER_CONFIGURATION,
     );
   }
@@ -117,7 +119,8 @@ export async function runPerformanceGenerationForProject(
   let assetCount = 0;
   let sceneCount = 0;
 
-  const modelId = serverEnv.OPENAI_VIDEO_MODEL?.trim() || "sora-2";
+  const providerResolution = resolveVideoGenerationProvider({ provider: options.provider });
+  const modelId = providerResolution.identity.model;
 
   for (const ep of project.episodes) {
     for (const sc of ep.scenes) {
@@ -161,7 +164,7 @@ export async function runPerformanceGenerationForProject(
       }
 
       const planHash = performancePlanHash(plan);
-      const cacheKey = stableHash({
+      const legacyCacheKey = stableHash({
         stageName: "performance_generation",
         sceneId: sc.id,
         provider: serverEnv.PERFORMANCE_VIDEO_PROVIDER,
@@ -173,9 +176,38 @@ export async function runPerformanceGenerationForProject(
         outputPipeline: project.outputPipeline,
         continuityHash,
       });
+      const cacheKey = stableHash({
+        stageName: "performance_generation",
+        sceneId: sc.id,
+        capability: "video_generation",
+        provider: providerResolution.identity.provider,
+        model: modelId,
+        providerConfigurationFingerprint: providerResolution.identity.configurationFingerprint,
+        performanceConfigVersion: PERFORMANCE_CONFIG_VERSION,
+        performancePlanHash: planHash,
+        characterReferenceFingerprint: charCtx.fingerprint,
+        targetLanguage: project.targetLanguage,
+        outputPipeline: project.outputPipeline,
+        continuityHash,
+      });
+      const routeFingerprint = stableHash({
+        capability: "video_generation",
+        primary: providerResolution.identity,
+      });
+      const requestIdentity = stableHash({
+        sceneId: sc.id,
+        prompt: plan.performancePrompt,
+        duration: plan.targetDurationSec,
+        profile: plan.clipSpecVersion,
+        motion: plan.actionBeats,
+        camera: plan.cameraBeat,
+        variant: "primary",
+        characterReferences: charCtx.fingerprint,
+        continuity: continuityHash,
+      });
 
       if (!options.onlyFailedScenes) {
-        const cached = await findReusableReadyPerformance(sc.id, cacheKey);
+        const cached = await findReusableReadyPerformance(sc.id, [cacheKey, legacyCacheKey]);
         if (cached) {
           const abs =
             cached.uri.startsWith("asset:///") && outputRoot
@@ -197,7 +229,13 @@ export async function runPerformanceGenerationForProject(
                 stage: "performance_generation",
                 level: "info",
                 message: "Performance video cache hit reused",
-                payload: { sceneId: sc.id, assetId: cached.id, cacheKey },
+                payload: {
+                  sceneId: sc.id,
+                  assetId: cached.id,
+                  cacheKey,
+                  cacheCompatibility:
+                    asObj(cached.metadata)?.cacheKey === legacyCacheKey ? "legacy" : "current",
+                },
               },
             });
             continue;
@@ -217,6 +255,8 @@ export async function runPerformanceGenerationForProject(
           sceneId: sc.id,
           attempt: nextVersion,
           plan,
+          runId: options.runId,
+          provider: providerResolution.provider,
         });
 
         const validation = await validatePerformanceClip({ absolutePath: out.absolutePath });
@@ -227,11 +267,21 @@ export async function runPerformanceGenerationForProject(
           stageName: "performance_generation",
           performanceConfigVersion: PERFORMANCE_CONFIG_VERSION,
           providerIdentity: out.provider,
-          modelIdentity: out.generationModel,
+          modelIdentity: out.model,
+          capability: "video_generation",
+          configurationFingerprint: out.configurationFingerprint,
+          routeFingerprint,
+          requestIdentity,
+          providerJobId: out.providerJobId ?? null,
+          jobStatus: out.jobStatus,
+          progress: out.progress ?? null,
+          outputMetadata: out.outputMetadata ?? null,
+          warnings: out.warnings,
+          provenance: out.provenance,
           characterReferenceFingerprint: charCtx.fingerprint,
           performancePlanHash: planHash,
           generationSource: out.provider,
-          generationModel: out.generationModel,
+          generationModel: out.model,
           generationAttempt: nextVersion,
           previousAssetId,
           bytes: out.bytes,
@@ -300,7 +350,12 @@ export async function runPerformanceGenerationForProject(
         });
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
-        const code = err instanceof PerformanceVideoError ? err.code : undefined;
+        const code =
+          err instanceof PerformanceVideoError
+            ? err.code
+            : err && typeof err === "object" && "code" in err
+              ? String((err as { code: unknown }).code)
+              : undefined;
         await prisma.pipelineEvent.create({
           data: {
             projectId,
@@ -308,7 +363,18 @@ export async function runPerformanceGenerationForProject(
             stage: "performance_generation",
             level: "error",
             message: "Performance video generation failed",
-            payload: { sceneId: sc.id, error: reason, code },
+            payload: {
+              sceneId: sc.id,
+              error: reason,
+              code,
+              providerFailure:
+                err && typeof err === "object" && "retryable" in err
+                  ? {
+                      retryable: Boolean((err as { retryable?: unknown }).retryable),
+                      provider: "provider" in err ? (err as { provider?: unknown }).provider ?? null : null,
+                    }
+                  : null,
+            },
           },
         });
         await prisma.asset.create({
@@ -344,7 +410,7 @@ export async function runPerformanceGenerationForProject(
   return {
     sceneCount,
     assetCount,
-    source: serverEnv.PERFORMANCE_VIDEO_PROVIDER,
+    source: providerResolution.identity.provider,
     failures,
   };
 }
