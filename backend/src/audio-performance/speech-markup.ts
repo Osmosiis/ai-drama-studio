@@ -1,9 +1,5 @@
 import { deliveryForEmotionTag } from "./emotion-delivery-map.js";
 
-function asObj(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
 export type SpeechSegment = {
   text: string;
   role: "narration" | "dialogue";

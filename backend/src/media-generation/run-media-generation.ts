@@ -28,7 +28,7 @@ export type RunMediaGenerationResult = {
   sceneCount: number;
   assetCount: number;
   /** Primary configured provider for this run (`auto` resolves from env). */
-  source: "heuristic" | "openai" | "skipped_performance_pipeline";
+  source: string;
   failures: SceneFailure[];
 };
 
@@ -252,12 +252,12 @@ export async function runMediaGenerationForProject(
         runId: options.runId ?? null,
         stage: "media_generation",
         level: "error",
-        message: "Image-conditioned provider route requires readable portrait files on disk",
+        message: "Image-conditioned provider requires readable portrait files on disk",
         payload: { mediaFailureCode: MediaFailureCode.PROVIDER_CONFIGURATION },
       },
     });
     throw new MediaGenerationError(
-      "SCENE_IMAGE_REFERENCE_MODE requires /v1/images/edits but no readable reference PNGs were found under ASSET_ROOT",
+      "SCENE_IMAGE_REFERENCE_MODE requires conditioned generation but no readable reference images were found under ASSET_ROOT",
       MediaFailureCode.PROVIDER_CONFIGURATION,
     );
   }
@@ -303,7 +303,7 @@ export async function runMediaGenerationForProject(
         sceneImageReferenceMode: providerResolution.provider.metadata.supports.conditionedReferences
           ? serverEnv.SCENE_IMAGE_REFERENCE_MODE
           : null,
-        openAiImageRoute: providerResolution.imageRoute,
+        providerRoute: null,
         motionPlanHash,
         audioPlanHash: null,
         subtitlePlanHash: null,
@@ -420,9 +420,8 @@ export async function runMediaGenerationForProject(
                   provider: out.provider,
                   model: out.model,
                   providerConfigurationFingerprint: out.configurationFingerprint,
-                  sceneImageReferenceMode:
-                    out.imageApiRoute === "edits" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
-                  openAiImageRoute: out.imageApiRoute ?? null,
+                  sceneImageReferenceMode: null,
+                  providerRoute: null,
                 });
 
           const metadata: Record<string, unknown> = {
@@ -438,12 +437,7 @@ export async function runMediaGenerationForProject(
             characterReferencePortraitCount: characterRefResolve.portraits.length,
             characterReferenceUnresolvedCount: characterRefResolve.unresolved.length,
             characterConsistencyStatus: characterRefResolve.hasReferenceGaps ? "reference_gaps" : "ok",
-            sceneImageReferenceMode:
-              out.imageApiRoute === "edits" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
-            openAiImageRoute: out.imageApiRoute ?? null,
-            referenceImageCountForApi:
-              out.imageApiRoute === "edits" ? referenceImagePaths?.length ?? 0 : 0,
-            imageApiRoute: out.imageApiRoute,
+            ...out.compatibilityMetadata,
             motionPlanHash,
             promptVersion,
             fallbackVariant,

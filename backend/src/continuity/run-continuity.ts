@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { buildContinuityBestEffort } from "./llm-continuity.js";
 
@@ -8,6 +9,10 @@ export type RunContinuityResult = {
   seriesStateId: string;
   source: "openai" | "heuristic";
 };
+
+function jsonValue(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  return value === null ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
+}
 
 export async function runContinuityForProject(
   projectId: string,
@@ -42,11 +47,11 @@ export async function runContinuityForProject(
           name: c.name,
           role: c.role,
           ageRange: c.ageRange,
-          appearanceTraits: c.appearanceTraits,
-          wardrobeTraits: c.wardrobeTraits,
-          personalityTraits: c.personalityTraits,
-          emotionalProfile: c.emotionalProfile,
-          voiceProfile: c.voiceProfile,
+          appearanceTraits: jsonValue(c.appearanceTraits),
+          wardrobeTraits: jsonValue(c.wardrobeTraits),
+          personalityTraits: jsonValue(c.personalityTraits),
+          emotionalProfile: jsonValue(c.emotionalProfile),
+          voiceProfile: jsonValue(c.voiceProfile),
         },
       });
     }
@@ -57,9 +62,9 @@ export async function runContinuityForProject(
           projectId,
           name: loc.name,
           description: loc.description,
-          visualTraits: loc.visualTraits,
-          timeOfDayDefaults: loc.timeOfDayDefaults,
-          recurringUsage: loc.recurringUsage,
+          visualTraits: jsonValue(loc.visualTraits),
+          timeOfDayDefaults: jsonValue(loc.timeOfDayDefaults),
+          recurringUsage: jsonValue(loc.recurringUsage),
         },
       });
     }
@@ -85,21 +90,21 @@ export async function runContinuityForProject(
       create: {
         projectId,
         currentEpisode: 0,
-        knownSecrets: result.knownSecrets,
-        unresolvedConflicts: result.unresolvedConflicts,
-        relationshipStates: result.relationshipStates,
-        emotionalStates: result.emotionalStates,
-        wardrobeStates: result.wardrobeStates,
-        locationStates: result.locationStates,
+        knownSecrets: jsonValue(result.knownSecrets),
+        unresolvedConflicts: jsonValue(result.unresolvedConflicts),
+        relationshipStates: jsonValue(result.relationshipStates),
+        emotionalStates: jsonValue(result.emotionalStates),
+        wardrobeStates: jsonValue(result.wardrobeStates),
+        locationStates: jsonValue(result.locationStates),
       },
       update: {
         currentEpisode: 0,
-        knownSecrets: result.knownSecrets,
-        unresolvedConflicts: result.unresolvedConflicts,
-        relationshipStates: result.relationshipStates,
-        emotionalStates: result.emotionalStates,
-        wardrobeStates: result.wardrobeStates,
-        locationStates: result.locationStates,
+        knownSecrets: jsonValue(result.knownSecrets),
+        unresolvedConflicts: jsonValue(result.unresolvedConflicts),
+        relationshipStates: jsonValue(result.relationshipStates),
+        emotionalStates: jsonValue(result.emotionalStates),
+        wardrobeStates: jsonValue(result.wardrobeStates),
+        locationStates: jsonValue(result.locationStates),
       },
     });
 

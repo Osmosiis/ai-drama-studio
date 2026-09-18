@@ -4,10 +4,6 @@ import { mergeSpeechMarkupIntoAudioPlan } from "../audio-performance/speech-mark
 import type { ScriptScenePatch } from "../script/heuristic-script.js";
 import { composeOpeningHookLine } from "./hook-engine.js";
 
-function asObj(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
 /**
  * Phase 12: hook-first opening, speech markup, layer plan hints, multilingual speech fields.
  * Called after LLM/heuristic script patches are built, before persisting to DB.

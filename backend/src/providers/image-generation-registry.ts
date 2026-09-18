@@ -17,7 +17,6 @@ import {
 export type ImageProviderResolution = {
   provider: ImageGenerationProvider;
   identity: ImageProviderIdentity;
-  imageRoute: string | null;
   /** Compatibility value for the existing media-stage result contract. */
   legacySource: "heuristic" | "openai";
 };
@@ -79,7 +78,6 @@ export function resolveImageGenerationProvider(
     return {
       provider,
       identity: provider.metadata.identity,
-      imageRoute: null,
       legacySource: "heuristic",
     };
   }
@@ -103,7 +101,6 @@ export function resolveImageGenerationProvider(
     return {
       provider,
       identity: primary.metadata.identity,
-      imageRoute: route.route,
       legacySource: "openai",
     };
   }
@@ -113,15 +110,12 @@ export function resolveImageGenerationProvider(
     return {
       provider,
       identity: provider.metadata.identity,
-      imageRoute: null,
       legacySource: "heuristic",
     };
   }
 
   throw new MediaGenerationError(
-    configured === "openai"
-      ? "OPENAI_API_KEY is required when SCENE_IMAGE_PROVIDER=openai"
-      : "OPENAI_API_KEY is required for SCENE_IMAGE_PROVIDER=auto (strict/production), or set SCENE_IMAGE_PROVIDER=heuristic for SVG placeholders",
+    "OPENAI_API_KEY is required for SCENE_IMAGE_PROVIDER=auto (strict/production), or set SCENE_IMAGE_PROVIDER=heuristic for SVG placeholders",
     MediaFailureCode.PROVIDER_CONFIGURATION,
   );
 }

@@ -70,7 +70,7 @@ export function decideRetryPolicy(
   const fc = (validation.failureType ?? "asset_generation_failure") as ValidationFailureType;
   if (fc === "asset_generation_failure") {
     const maxAttempts =
-      stage === "media_generation" || stage === "performance_generation" ? 3 : 2;
+      stage === "media_generation" || (stage as string) === "performance_generation" ? 3 : 2;
     return {
       stage,
       failureClass: fc,
@@ -83,7 +83,7 @@ export function decideRetryPolicy(
   }
   if (fc === "asset_validation_failure") {
     const fallbackFromAttempt =
-      stage === "media_generation" || stage === "performance_generation" ? 2 : 1;
+      stage === "media_generation" || (stage as string) === "performance_generation" ? 2 : 1;
     return {
       stage,
       failureClass: fc,

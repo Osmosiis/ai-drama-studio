@@ -13,7 +13,7 @@
     "dev:web": "pnpm --filter @ai-drama/contracts build && pnpm --filter @ai-drama/web dev",
     "restructure": "node scripts/move-app-dirs.cjs",
     "lint": "pnpm -r run lint",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "pnpm --filter @ai-drama/pipeline build && pnpm --filter @ai-drama/contracts build && pnpm -r run typecheck",
     "test": "pnpm --filter @ai-drama/api test"
   },
   "dependencies": {

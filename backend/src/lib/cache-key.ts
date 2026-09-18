@@ -34,8 +34,8 @@ export type SceneCacheKeyInput = {
   characterReferenceFingerprint: string | null;
   /** Phase 13.1 — `text` | `conditioned` | `auto`; invalidates when reference routing policy changes. */
   sceneImageReferenceMode: string | null;
-  /** Phase 13.1 — `generations` vs `edits` (OpenAI). */
-  openAiImageRoute: string | null;
+  /** Provider-owned route or mode when it is independently cache-significant. */
+  providerRoute: string | null;
   motionPlanHash: string | null;
   audioPlanHash: string | null;
   subtitlePlanHash: string | null;

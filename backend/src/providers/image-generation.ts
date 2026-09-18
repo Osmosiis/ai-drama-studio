@@ -57,7 +57,8 @@ export type ImageGenerationResult = {
   generationSource: string;
   /** Compatibility provenance retained for existing asset metadata. */
   generationModel: string;
-  imageApiRoute?: "generations" | "edits";
+  /** Adapter-owned legacy metadata copied through without core interpretation. */
+  compatibilityMetadata?: Record<string, unknown>;
   providerJobId?: string;
   cost?: { amount?: number; currency?: string; unit?: string };
 };

@@ -41,6 +41,12 @@ export class HeuristicImageGenerationAdapter implements ImageGenerationProvider 
         model: this.metadata.identity.model,
         configurationFingerprint: this.metadata.identity.configurationFingerprint,
         validationPolicy: "standard",
+        compatibilityMetadata: {
+          sceneImageReferenceMode: null,
+          openAiImageRoute: null,
+          referenceImageCountForApi: 0,
+          imageApiRoute: undefined,
+        },
       };
     } catch (cause) {
       throw new ImageProviderError("Heuristic image generation failed", "retryable_generation_failure", {

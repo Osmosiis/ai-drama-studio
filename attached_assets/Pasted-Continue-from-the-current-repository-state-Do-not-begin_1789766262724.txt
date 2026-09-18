@@ -1,0 +1,175 @@
+Continue from the current repository state.
+
+Do not begin the audio/TTS provider migration yet.
+
+The previous step introduced the provider capability boundary for scene image generation, but the implementation could not be fully executed because the test/build toolchain did not run successfully.
+
+Your task is to verify and close Step 1 before expanding the provider architecture.
+
+Objectives
+
+1. Make the repository test/typecheck/build workflow executable in this environment.
+2. Resolve any repository configuration issue that prevents valid TypeScript execution.
+3. Run the new provider-boundary test suite.
+4. Add database-backed integration coverage for the migrated scene-image path.
+5. Fix any defects discovered.
+6. Do not introduce new product features or migrate additional provider capabilities.
+
+⸻
+
+1. Investigate pnpm execution failure
+
+Determine why the workspace repeatedly attempts to install pnpm 9.15.4 and fails with resource/thread exhaustion.
+
+Inspect:
+
+* package.json
+* packageManager
+* Corepack configuration
+* lockfile
+* workspace configuration
+* Replit/runtime Node and pnpm availability
+* scripts invoked by root/backend packages
+
+Use the simplest reliable solution that preserves the repository’s intended package-manager version.
+
+Do not arbitrarily upgrade dependencies or package-manager versions unless necessary.
+
+Document the root cause and solution.
+
+⸻
+
+2. Validate and correct TypeScript configuration
+
+Investigate the reported issue:
+
+backend/tsconfig.json extends ../../tsconfig.base.json, but that path appears not to exist from the backend directory.
+
+Determine whether this is genuinely broken in the repository.
+
+If it is broken, fix it with the smallest correct change.
+
+Do not restructure TypeScript configuration unnecessarily.
+
+Verify all workspace packages resolve the intended base TypeScript configuration.
+
+⸻
+
+3. Execute verification
+
+Once the tooling works, actually run:
+
+* tests
+* backend typecheck
+* applicable workspace typechecks
+* build
+* Prisma validation
+* git diff --check
+
+Do not report tests as passing unless they actually execute successfully.
+
+Capture exact command results.
+
+⸻
+
+4. Database-backed integration tests
+
+Add integration coverage for the migrated image-generation path.
+
+At minimum verify one complete persistence flow covering:
+
+1. project/scene setup
+2. image-generation capability resolution
+3. adapter execution using a deterministic test/fake provider
+4. asset creation
+5. monotonic asset version
+6. SceneActiveAsset update
+7. cache reuse
+8. failed generation behavior
+9. selective retry of the failed scene
+10. successful scenes remaining untouched
+
+Do not require a live paid provider for the integration suite.
+
+Use deterministic test doubles/adapters where necessary.
+
+The test should exercise real repository/database behavior rather than only mocking every persistence boundary.
+
+⸻
+
+5. Regression checks
+
+Verify that the migration has not changed:
+
+* heuristic illustrated generation
+* legacy environment-variable compatibility
+* cache behavior
+* asset provenance
+* active asset selection
+* retry variants
+* selective repair
+* FFmpeg assembly inputs
+* performance-video still-skip behavior
+
+If defects are found, fix them within this scope.
+
+⸻
+
+6. Architecture check
+
+After executable verification, confirm that scene-image core logic now has this dependency direction:
+
+Core media stage
+→ generic image-generation capability
+→ provider registry/resolver
+→ selected adapter
+→ provider-specific implementation
+
+Core stage logic must not directly import or branch on OpenAI or heuristic provider implementations.
+
+Provider-specific details may remain inside adapters and compatibility/configuration layers.
+
+⸻
+
+Completion Report
+
+When finished, return:
+
+A. Toolchain root cause
+
+Explain why pnpm/tests could not run previously and what changed.
+
+B. TypeScript configuration
+
+State whether the reported tsconfig issue was real and what was changed.
+
+C. Commands executed
+
+List the exact verification commands and pass/fail results.
+
+D. Tests
+
+List:
+
+* unit tests
+* adapter/registry tests
+* database-backed integration tests
+* total passing/failing tests
+
+E. Defects fixed
+
+Document any implementation defects found during executable testing.
+
+F. Files changed
+
+List every added or modified file.
+
+G. Step 1 closure
+
+State whether the scene-image provider migration is now fully verified.
+
+H. Next recommendation
+
+If Step 1 is fully verified, recommend the next capability to migrate.
+
+Do not implement audio/TTS or any other provider migration in this task.

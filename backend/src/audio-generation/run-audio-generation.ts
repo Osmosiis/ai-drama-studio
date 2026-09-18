@@ -244,7 +244,7 @@ export async function runAudioGenerationForProject(
         continuityHash,
         characterReferenceFingerprint: null,
         sceneImageReferenceMode: null,
-        openAiImageRoute: null,
+        providerRoute: null,
         motionPlanHash,
         audioPlanHash,
         subtitlePlanHash: null,

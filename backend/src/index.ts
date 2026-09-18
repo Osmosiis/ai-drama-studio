@@ -4,6 +4,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
+import type { FastifyRequest } from "fastify";
 import { listenHost, listenPort, serverEnv } from "./config/env.js";
 import { loadPromptRegistry } from "./lib/prompt-registry.js";
 import { prisma } from "./lib/prisma.js";
@@ -64,7 +65,7 @@ async function buildServer() {
   });
 
   await app.register(cors, {
-    origin: buildCorsOrigin(),
+    origin: buildCorsOrigin() as never,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
   });
@@ -72,11 +73,11 @@ async function buildServer() {
   await app.register(rateLimit, {
     max: rateLimitDefaults().max,
     timeWindow: rateLimitDefaults().windowMs,
-    skip: (req) => {
+    skip: (req: FastifyRequest) => {
       const p = req.url.split("?")[0] ?? "";
       return p === "/health" || p === "/ready";
     },
-  });
+  } as never);
 
   app.get("/", async () => ({
     service: "ai-drama-api",
@@ -92,7 +93,7 @@ async function buildServer() {
     env: serverEnv.NODE_ENV,
   }));
 
-  app.get("/ready", async (req, reply) => {
+  app.get("/ready", async (_req, reply) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
       return { ready: true, database: "ok" };

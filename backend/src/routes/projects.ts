@@ -35,6 +35,7 @@ import { toLocationDto } from "../lib/location-mapper.js";
 import { toSeriesStateDto } from "../lib/series-state-mapper.js";
 import { toAssetDto } from "../lib/asset-mapper.js";
 import { toSceneActiveAssetDto } from "../lib/scene-active-asset-mapper.js";
+import { Prisma } from "@prisma/client";
 import type { PipelineRun, PipelineStage as PrismaPipelineStage } from "@prisma/client";
 import { runMediaGenerationForProject } from "../media-generation/run-media-generation.js";
 import { runPerformanceGenerationForProject } from "../performance-video/run-performance-generation.js";
@@ -247,7 +248,7 @@ export async function registerProjectRoutes(app: FastifyInstance) {
       }
       const project = await prisma.project.update({
         where: { id: req.params.id },
-        data: body,
+         data: body as Prisma.ProjectUpdateInput,
       });
       return { project: toProjectDto(project) };
     },
@@ -1097,7 +1098,8 @@ export async function registerProjectRoutes(app: FastifyInstance) {
 
       const checkpointStage = inFlightStageFromCheckpoint(run.checkpoint);
       const current = (checkpointStage ?? run.currentStage) as PipelineStage;
-      let checkpoint = run.checkpoint;
+       let checkpoint: Prisma.InputJsonValue =
+         (run.checkpoint ?? {}) as Prisma.InputJsonValue;
       if (checkpointStage && checkpointStage !== (run.currentStage as PipelineStage)) {
         await prisma.pipelineEvent.create({
           data: {

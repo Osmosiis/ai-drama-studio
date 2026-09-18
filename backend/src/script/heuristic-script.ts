@@ -42,7 +42,7 @@ export function buildHeuristicScript(
   locations: Location[],
   seriesState: SeriesState | null,
 ): HeuristicScriptResult {
-  const story = normalizeStoryText(project.sourceStory);
+  normalizeStoryText(project.sourceStory);
   const charNames = characters.map((c) => c.name).slice(0, 3);
   const leadNames = charNames.length ? charNames.join(", ") : "the lead cast";
   const mainLocation = locations[0]?.name ?? "the primary setting";

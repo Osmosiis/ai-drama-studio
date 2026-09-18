@@ -69,14 +69,14 @@ function checkActiveAsset(
 /** Phase 13 — optional failing check when enforcement is on and still was generated with unresolved portrait ids. */
 function checkSceneStillReferenceCoverage(active: Asset | null) {
   if (!active || active.status !== "ready") {
-    return { pass: true, failureType: null as const, detail: "continuity: skipped (no ready still)" };
+    return { pass: true, failureType: null, detail: "continuity: skipped (no ready still)" };
   }
   const m = asObj(active.metadata);
   if (m?.generationSource !== "openai") {
-    return { pass: true, failureType: null as const, detail: "continuity: not openai still" };
+    return { pass: true, failureType: null, detail: "continuity: not openai still" };
   }
   if (!serverEnv.CHARACTER_CONSISTENCY_ENFORCE_COVERAGE) {
-    return { pass: true, failureType: null as const, detail: "continuity: enforce coverage off" };
+    return { pass: true, failureType: null, detail: "continuity: enforce coverage off" };
   }
   if (m?.characterConsistencyStatus === "reference_gaps") {
     return {
@@ -85,7 +85,7 @@ function checkSceneStillReferenceCoverage(active: Asset | null) {
       detail: "scene_still: character portrait reference gaps (CHARACTER_CONSISTENCY_ENFORCE_COVERAGE)",
     };
   }
-  return { pass: true, failureType: null as const, detail: "continuity: reference coverage ok" };
+  return { pass: true, failureType: null, detail: "continuity: reference coverage ok" };
 }
 
 export function validateScene(
@@ -119,7 +119,7 @@ export function validateScene(
     latestByType.subtitle_track,
   );
   const c4 = perf
-    ? { pass: true, failureType: null as const, detail: "continuity: still coverage N/A in performance mode" }
+    ? { pass: true, failureType: null, detail: "continuity: still coverage N/A in performance mode" }
     : checkSceneStillReferenceCoverage(activeByType.scene_still);
 
   const checks = [

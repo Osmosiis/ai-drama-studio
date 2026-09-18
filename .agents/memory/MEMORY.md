@@ -1,0 +1,1 @@
+- [Pinned pnpm on Replit](pinned-pnpm-replit.md) — use Corepack for pnpm 9.15.4; the system pnpm 10 wrapper can recursively self-install and exhaust resources.

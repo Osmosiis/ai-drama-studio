@@ -1,5 +1,4 @@
 import { prisma } from "../lib/prisma.js";
-import type { Project } from "@prisma/client";
 import { resolveDurationProfile } from "./duration-profile.js";
 import { buildPlanBestEffort } from "./llm-plan.js";
 import { validateIntakeStory } from "./normalize-story.js";

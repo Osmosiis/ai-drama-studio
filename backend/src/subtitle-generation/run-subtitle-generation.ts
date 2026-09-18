@@ -227,7 +227,7 @@ export async function runSubtitleGenerationForProject(
         continuityHash,
         characterReferenceFingerprint: null,
         sceneImageReferenceMode: null,
-        openAiImageRoute: null,
+        providerRoute: null,
         motionPlanHash,
         audioPlanHash,
         subtitlePlanHash,

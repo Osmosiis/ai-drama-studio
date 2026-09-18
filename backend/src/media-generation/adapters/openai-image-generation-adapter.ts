@@ -95,6 +95,14 @@ export class OpenAiImageGenerationAdapter implements ImageGenerationProvider {
         model: this.metadata.identity.model,
         configurationFingerprint: this.metadata.identity.configurationFingerprint,
         validationPolicy: "strict_raster",
+        compatibilityMetadata: {
+          sceneImageReferenceMode:
+            this.route.route === "edits" ? serverEnv.SCENE_IMAGE_REFERENCE_MODE : null,
+          openAiImageRoute: out.imageApiRoute,
+          referenceImageCountForApi:
+            this.route.route === "edits" ? request.referenceImageAbsolutePaths?.length ?? 0 : 0,
+          imageApiRoute: out.imageApiRoute,
+        },
       };
     } catch (cause) {
       if (cause instanceof MediaGenerationError) {

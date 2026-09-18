@@ -29,7 +29,7 @@ import {
 const scene = {
   id: "00000000-0000-0000-0000-000000000001",
   motionPlan: { shotType: "close_up", cameraMove: "push_in", emotionTag: "tense" },
-} as Scene;
+} as unknown as Scene;
 
 test("heuristic adapter preserves the current vertical SVG output", async () => {
   const outputRoot = await mkdtemp(join(tmpdir(), "ai-drama-image-"));
@@ -50,6 +50,7 @@ test("heuristic adapter preserves the current vertical SVG output", async () => 
   assert.equal(result.width, 1080);
   assert.equal(result.height, 1920);
   assert.match(result.uri, /scene-stills\/.*\.svg$/);
+  assert.equal(result.compatibilityMetadata?.sceneImageReferenceMode, null);
   assert.match(await readFile(join(outputRoot, "00000000-0000-0000-0000-000000000002", "scene-stills", `${scene.id}-a1-primary.svg`), "utf8"), /AI Drama Scene Still/);
 });
 
@@ -182,6 +183,45 @@ test("OpenAI adapter generation normalizes provider status and retryability", as
   );
 });
 
+test("OpenAI adapter records reference mode only for conditioned generation", async () => {
+  const generateImage = async (input: {
+    effectiveModel?: string;
+    route?: "generations" | "edits";
+  }) => ({
+    uri: "asset:///test.png",
+    absolutePath: "/tmp/test.png",
+    width: 1024,
+    height: 1792,
+    format: "png" as const,
+    bytes: 10,
+    generationSource: "openai" as const,
+    generationModel: input.effectiveModel ?? "test-model",
+    imageApiRoute: input.route ?? "generations",
+  });
+  const text = new OpenAiImageGenerationAdapter(
+    { route: "generations", effectiveModel: "test-model" },
+    { apiKey: () => "test-key", generateImage },
+  );
+  const conditioned = new OpenAiImageGenerationAdapter(
+    { route: "edits", effectiveModel: "test-model" },
+    { apiKey: () => "test-key", generateImage },
+  );
+  const request = {
+    projectId: "project-1",
+    scene,
+    prompt: "A tense reveal",
+    variant: "primary" as const,
+    attempt: 1,
+    outputRoot: "/tmp",
+    referenceImageAbsolutePaths: ["/tmp/reference.png"],
+  };
+  const textResult = await text.generate(request);
+  const conditionedResult = await conditioned.generate(request);
+  assert.equal(textResult.compatibilityMetadata?.sceneImageReferenceMode, null);
+  assert.equal(conditionedResult.compatibilityMetadata?.sceneImageReferenceMode, "text");
+  assert.equal(conditionedResult.compatibilityMetadata?.referenceImageCountForApi, 1);
+});
+
 test("cache identity changes when provider or model changes", () => {
   const base = {
     stageName: "media_generation" as const,
@@ -196,7 +236,7 @@ test("cache identity changes when provider or model changes", () => {
     continuityHash: "continuity",
     characterReferenceFingerprint: "refs",
     sceneImageReferenceMode: null,
-    openAiImageRoute: null,
+    providerRoute: null,
     motionPlanHash: "motion",
     audioPlanHash: null,
     subtitlePlanHash: null,
