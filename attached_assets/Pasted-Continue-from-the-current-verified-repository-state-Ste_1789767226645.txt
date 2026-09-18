@@ -1,0 +1,358 @@
+Continue from the current verified repository state.
+
+Step 1 — scene-image provider independence — is complete and closed.
+
+Implement only the next bounded capability migration:
+
+Step 2 — Generic Audio/TTS Provider Capability
+
+Goal
+
+Migrate the existing audio/TTS generation path to the same provider-independent architecture now proven for scene images.
+
+Do not migrate planning, scripting, subtitles, performance video, or other capabilities in this task.
+
+The objective is:
+
+Core audio stage
+→ generic audio/TTS capability
+→ provider registry/resolver
+→ selected adapter
+→ provider-specific implementation
+
+The core audio stage must not depend directly on any specific vendor.
+
+⸻
+
+1. Preserve Existing Behavior First
+
+Before changing the audio provider architecture, add characterization coverage for the existing audio-generation path.
+
+Capture current behavior for:
+
+* audio plan consumption
+* heuristic audio generation
+* voice metadata
+* narration-first behavior
+* generated audio asset persistence
+* asset versioning
+* active asset pointers
+* cache behavior
+* retries
+* selective repair
+* audio duration metadata
+* assembly compatibility
+* subtitle timing dependencies
+* budget behavior where applicable
+
+Do not intentionally alter current behavior unless required by the provider abstraction.
+
+If existing behavior must change, document the reason.
+
+⸻
+
+2. Define Generic Audio/TTS Capability
+
+Create a provider-neutral contract for speech/audio generation.
+
+The core engine should depend on a capability such as:
+
+speech_generation
+
+or an appropriately named generic capability consistent with the provider architecture established in Step 1.
+
+Do not build the capability around any vendor name.
+
+The normalized request should support the engine’s requirements, including where applicable:
+
+* text
+* language
+* voice identity/profile
+* narrator/character role
+* speaking style
+* emotion/tone
+* speaking rate
+* pronunciation/speech markup
+* desired output format
+* target timing/duration guidance
+* scene/project context needed for generation
+
+The normalized result should support:
+
+* generated audio asset
+* duration
+* timing/alignment metadata when available
+* provider identity
+* model identity
+* voice identity
+* provider job ID where applicable
+* cost metadata where available
+* configuration fingerprint
+* provenance
+* normalized warnings
+* normalized errors
+
+Do not require every provider to support every optional capability.
+
+Provider capability metadata should describe what each adapter supports.
+
+⸻
+
+3. Audio/TTS Provider Registry
+
+Create or extend the existing provider architecture so audio/TTS resolution follows the same design as image generation.
+
+The registry should support the future ability to configure:
+
+* primary provider
+* fallback providers
+* provider model
+* voice configuration
+* project overrides
+* character/narrator overrides
+* language-specific provider selection
+* retry/fallback routing
+
+Do not implement unnecessary complexity yet, but ensure the contract does not prevent these behaviors later.
+
+Reuse common provider infrastructure from Step 1 where appropriate.
+
+Do not create a second incompatible provider framework.
+
+⸻
+
+4. Wrap Existing Audio Implementation
+
+The current heuristic audio implementation must become an adapter implementing the generic audio/TTS contract.
+
+Preserve its current behavior.
+
+The core audio stage must stop calling the heuristic implementation directly.
+
+If there is currently no production TTS provider configured, do not add a vendor-specific integration merely for the sake of this task unless one already exists in the repository.
+
+The purpose of this step is architectural migration, not choosing today’s production TTS vendor.
+
+After this task, adding a real TTS provider should require adding an adapter and configuration—not modifying core audio pipeline logic.
+
+⸻
+
+5. Voice Identity and Continuity
+
+Do not reduce the existing voice-continuity model.
+
+The provider-neutral architecture must preserve the engine’s ability to maintain:
+
+* narrator voice identity
+* character voice identity
+* language-specific voice configuration
+* voice metadata across scenes/episodes
+* stable voice selection across retries
+
+Provider-specific voice IDs must not become the engine’s canonical voice identity.
+
+If necessary, distinguish:
+
+engine voice profile
+→ provider voice mapping
+
+This allows the same logical character/narrator voice to be mapped differently when providers change.
+
+⸻
+
+6. Timing and Alignment
+
+Audio timing is important to:
+
+* scene duration
+* subtitles
+* assembly
+* pacing
+
+The generic result should therefore support timing/alignment information where a provider offers it.
+
+However, providers without word/character alignment must still be usable.
+
+Design a normalized timing contract that can represent:
+
+* total duration
+* segment timing
+* word timing when available
+* character timing when available
+* no detailed alignment
+
+Do not hard-code the engine to one provider’s alignment format.
+
+⸻
+
+7. Cache Identity and Provenance
+
+Audio cache identity must reflect relevant generation inputs, including:
+
+* capability
+* provider
+* model
+* provider configuration fingerprint
+* voice mapping
+* language
+* source text
+* speaking configuration
+* meaningful speech markup
+
+Do not reuse audio generated by one provider/model/voice configuration as though it were generated by another.
+
+Existing cached assets must remain readable.
+
+Generated asset provenance must record the adapter that actually produced the audio.
+
+Fallback output must never be incorrectly attributed to the primary provider.
+
+⸻
+
+8. Normalized Failures
+
+Use the provider failure taxonomy established in Step 1.
+
+Audio adapters should normalize relevant errors such as:
+
+* configuration error
+* authentication error
+* unsupported voice/language
+* invalid request
+* rate limit
+* timeout
+* provider unavailable
+* retryable generation failure
+* non-retryable generation failure
+
+Core audio logic must not interpret vendor-specific error payloads.
+
+⸻
+
+9. Fallback Behavior
+
+Preserve current fallback semantics.
+
+The architecture should support:
+
+primary audio provider
+→ retry policy
+→ fallback provider
+
+but do not silently replace a real TTS failure with lower-fidelity output unless current product policy explicitly allows that behavior.
+
+Fallback decisions must be observable and recorded in provenance/events.
+
+⸻
+
+10. Database-Backed Integration Coverage
+
+Add deterministic integration coverage for the complete audio persistence flow.
+
+Do not require a paid/live external provider.
+
+Use a deterministic fake audio provider through the generic registry.
+
+Verify at minimum:
+
+1. project/episode/scene setup
+2. capability resolution
+3. fake adapter invocation
+4. audio asset persistence
+5. monotonic asset versioning
+6. active asset replacement
+7. cache reuse without another provider call
+8. duration/timing metadata persistence
+9. failed generation
+10. retry behavior
+11. selective failed-scene repair
+12. successful scene/audio remaining untouched
+13. provider provenance
+14. database/generated-file cleanup
+
+⸻
+
+11. Regression Requirements
+
+Do not break:
+
+* image provider architecture completed in Step 1
+* existing projects
+* Prisma compatibility
+* script output
+* audio plans
+* voice profiles
+* scene state transitions
+* subtitle generation
+* FFmpeg assembly
+* mixed audio behavior
+* validation
+* repair routing
+* budget behavior
+* existing cache data
+* control panel behavior
+
+⸻
+
+12. Verification
+
+Run and report:
+
+* pnpm test
+* backend typecheck
+* workspace typecheck
+* build
+* Prisma validation
+* git diff --check
+
+All existing Step 1 provider tests must continue to pass.
+
+Do not proceed if this migration causes regressions in scene-image generation.
+
+⸻
+
+Completion Report
+
+When finished, return:
+
+A. Files changed
+
+List every added or modified file.
+
+B. Architecture
+
+Show the final audio dependency flow.
+
+C. Compatibility
+
+Explain how existing audio behavior was preserved.
+
+D. Voice abstraction
+
+Explain how engine voice identity is separated from provider-specific voice IDs.
+
+E. Timing/alignment
+
+Explain the normalized timing model.
+
+F. Cache and provenance
+
+Explain how provider/model/voice/config identity affects caching and asset provenance.
+
+G. Tests
+
+Report unit, adapter, registry, integration, regression, typecheck, build, and Prisma results.
+
+H. Provider coupling remaining
+
+List the remaining provider-coupled areas after this task.
+
+I. Issues discovered
+
+Document anything that may affect later provider migrations.
+
+J. Recommended next step
+
+Recommend the next capability migration, but do not implement it.
+
+Do not migrate planning, continuity, script generation, subtitles, performance video, or any other provider capability in this task.

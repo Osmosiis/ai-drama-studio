@@ -11,6 +11,16 @@ import { prisma } from "../lib/prisma.js";
 import type { AudioFailureClass } from "./provider-audio-generation.js";
 import { generateSceneAudioMix } from "./provider-audio-generation.js";
 import { validateGeneratedAudio } from "./validate-audio-generation.js";
+import {
+  resolveAudioGenerationProvider,
+  type AudioProviderResolution,
+} from "../providers/audio-generation-registry.js";
+import type { SpeechGenerationProvider } from "../providers/audio-generation.js";
+import type { EngineVoiceSelection } from "../providers/audio-generation.js";
+import {
+  AudioProviderError,
+  shouldRetryAudioProviderError,
+} from "../providers/audio-generation.js";
 
 type AudioSceneFailure = {
   sceneId: string;
@@ -21,20 +31,54 @@ type AudioSceneFailure = {
 export type RunAudioGenerationResult = {
   sceneCount: number;
   assetCount: number;
-  source: "heuristic";
+  source: string;
   failures: AudioSceneFailure[];
 };
 
 export type AudioRunOptions = {
   onlyFailedScenes?: boolean;
   runId?: string;
+  providerResolver?: () => AudioProviderResolution;
+  provider?: SpeechGenerationProvider;
 };
-const AUDIO_PROVIDER = "heuristic";
-const AUDIO_MODEL = "heuristic-audio-json-v1";
 const AUDIO_GENERATION_CONFIG_VERSION = "audio-v5-phase12";
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function engineVoiceSelection(
+  resolved: ReturnType<typeof resolveVoiceProfiles>,
+  selectedProvider: string,
+  characterRoles: Map<string, string | null>,
+): { narrator: EngineVoiceSelection; characters: EngineVoiceSelection[] } {
+  const selectionFor = (
+    profile: (typeof resolved.profiles)[number] | typeof resolved.narrator,
+  ): EngineVoiceSelection => ({
+    profile: {
+      canonicalId: profile.characterId,
+      displayName: profile.name,
+      role: profile.characterId === "narrator" ? "narrator" : characterRoles.get(profile.characterId) ?? undefined,
+      language: profile.language,
+      paceBaseline: profile.paceBaseline,
+      pitchBaseline: profile.pitchBaseline,
+      styleTags: profile.styleTags,
+    },
+    ...(profile.provider === selectedProvider
+      ? {
+          selectedProviderMapping: {
+            provider: profile.provider,
+            providerVoiceId: profile.voiceId,
+            model: profile.model,
+            fallbackProviderVoiceIds: profile.fallbackVoiceIds,
+          },
+        }
+      : {}),
+  });
+  return {
+    narrator: selectionFor(resolved.narrator),
+    characters: resolved.profiles.map(selectionFor),
+  };
 }
 
 function coreFailureCodeFromAudioError(err: unknown): (typeof CoreMediaFailureCode)[keyof typeof CoreMediaFailureCode] {
@@ -57,7 +101,7 @@ async function latestAudioMix(sceneId: string): Promise<Asset | null> {
   });
 }
 
-async function findReusableReadyAudioMix(sceneId: string, cacheKey: string): Promise<Asset | null> {
+async function findReusableReadyAudioMix(sceneId: string, cacheKeys: string[]): Promise<Asset | null> {
   const rows = await prisma.asset.findMany({
     where: {
       ownerType: "scene",
@@ -70,7 +114,11 @@ async function findReusableReadyAudioMix(sceneId: string, cacheKey: string): Pro
   return (
     rows.find((a) => {
       const m = asObj(a.metadata);
-      return m && typeof m.cacheKey === "string" && m.cacheKey === cacheKey;
+      return (
+        m &&
+        ((typeof m.cacheKey === "string" && cacheKeys.includes(m.cacheKey)) ||
+          (typeof m.routingCacheKey === "string" && cacheKeys.includes(m.routingCacheKey)))
+      );
     }) ?? null
   );
 }
@@ -90,6 +138,10 @@ export async function runAudioGenerationForProject(
   const maxRetries = Math.max(1, cfg.pipeline.maxSceneRetries);
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = getBudgetPolicy();
+  const providerResolution = options.provider
+    ? { provider: options.provider, identity: options.provider.metadata.identity }
+    : (options.providerResolver ?? (() => resolveAudioGenerationProvider()))();
+  const provider = providerResolution.provider;
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -144,9 +196,15 @@ export async function runAudioGenerationForProject(
       provider: p.provider,
     })),
   };
+  const voiceSelection = engineVoiceSelection(
+    voiceResolved,
+    providerResolution.identity.provider,
+    new Map(project.characters.map((character) => [character.id, character.role])),
+  );
 
   const failures: AudioSceneFailure[] = [];
   let assetCount = 0;
+  let source = providerResolution.identity.provider;
   let sceneCount = 0;
 
   for (const ep of project.episodes) {
@@ -222,7 +280,8 @@ export async function runAudioGenerationForProject(
       const fallbackVariant =
         motion && typeof motion.fallbackVariant === "string" ? motion.fallbackVariant : null;
       const motionPlanHash = stableHash(sc.motionPlan ?? null);
-      const audioPlanHash = stableHash(sc.audioPlan ?? null);
+      const audioPlanHash = stableHash({ plan: sc.audioPlan ?? null, voiceMap, voiceSelection });
+       const legacyAudioPlanHash = stableHash(sc.audioPlan ?? null);
       const visualUpstream =
         project.outputPipeline === "performance_video"
           ? activePerfByScene.get(sc.id)
@@ -235,8 +294,9 @@ export async function runAudioGenerationForProject(
       const cacheKey = buildSceneCacheKey({
         stageName: "audio_generation",
         sceneId: sc.id,
-        provider: AUDIO_PROVIDER,
-        model: AUDIO_MODEL,
+        provider: providerResolution.identity.provider,
+        model: providerResolution.identity.model,
+        providerConfigurationFingerprint: providerResolution.identity.configurationFingerprint,
         generationConfigVersion: AUDIO_GENERATION_CONFIG_VERSION,
         sceneImageMode: "",
         promptVersion,
@@ -250,8 +310,35 @@ export async function runAudioGenerationForProject(
         subtitlePlanHash: null,
         upstreamActiveAssetHash,
       });
-      if (!options.onlyFailedScenes) {
-        const cached = await findReusableReadyAudioMix(sc.id, cacheKey);
+        if (!options.onlyFailedScenes) {
+          const legacyEligibility = providerResolution.legacyAudioCache;
+          const legacyCacheKey = legacyEligibility
+            ? legacyEligibility.buildCacheKey({
+             stageName: "audio_generation",
+             sceneId: sc.id,
+             continuityHash,
+             motionPlanHash,
+             fallbackVariant,
+             promptVersion,
+              audioPlanHash: legacyAudioPlanHash,
+             upstreamActiveAssetHash,
+            })
+            : null;
+          const candidate = await findReusableReadyAudioMix(sc.id, [
+            cacheKey,
+            ...(legacyCacheKey ? [legacyCacheKey] : []),
+          ]);
+          const cachedMetadata = candidate ? asObj(candidate.metadata) : null;
+          const cached =
+            candidate &&
+            legacyCacheKey &&
+            (cachedMetadata?.cacheKey === legacyCacheKey ||
+              cachedMetadata?.routingCacheKey === legacyCacheKey) &&
+            legacyEligibility &&
+            (cachedMetadata.providerIdentity !== legacyEligibility.provider ||
+              cachedMetadata.modelIdentity !== legacyEligibility.model)
+              ? null
+              : candidate;
         if (cached) {
           const validation = await validateGeneratedAudio({
             outputRoot,
@@ -299,11 +386,11 @@ export async function runAudioGenerationForProject(
         const nextVersion = (prev?.version ?? 0) + 1;
         const previousAssetId = prev?.id ?? null;
         try {
-          const out = await generateSceneAudioMix({
+          const out = await generateSceneAudioMix(provider, {
             outputRoot,
             projectId,
             scene: sc,
-            narration: narrationAttempt,
+            text: narrationAttempt,
             dialogue,
             sourceLanguage:
               audioPlan && typeof audioPlan.sourceLanguage === "string"
@@ -313,11 +400,55 @@ export async function runAudioGenerationForProject(
               audioPlan && typeof audioPlan.targetLanguage === "string"
                 ? audioPlan.targetLanguage
                 : project.targetLanguage,
-            estimatedDurationSec: est,
             attempt,
             variant,
-            voiceMap,
+            voices: voiceSelection,
+            narratorRole: "mixed",
+            outputFormat: "wav",
+            targetDurationSec: est,
+            spokenScript:
+              audioPlan && typeof audioPlan.spokenScript === "string"
+                ? audioPlan.spokenScript
+                : narrationAttempt,
+            deliveryMarkup: asObj(audioPlan?.deliveryMarkup) ?? undefined,
+            speechMarkup:
+              typeof audioPlan?.speechMarkup === "string" ? audioPlan.speechMarkup : undefined,
+            emotion:
+              typeof audioPlan?.emotionTag === "string"
+                ? audioPlan.emotionTag
+                : typeof audioPlan?.beatEmotion === "string"
+                  ? audioPlan.beatEmotion
+                  : undefined,
+            speakingStyle: Array.isArray(audioPlan?.speakingStyle)
+              ? audioPlan.speakingStyle.filter((x): x is string => typeof x === "string")
+              : (() => {
+                  const segments = Array.isArray(audioPlan?.deliveryMarkup)
+                    ? audioPlan.deliveryMarkup
+                    : asObj(audioPlan?.deliveryMarkup)?.segments;
+                  const pace = Array.isArray(segments)
+                    ? asObj(segments[0])?.deliveryMarkup
+                    : null;
+                  return typeof asObj(pace)?.pace === "string" ? [asObj(pace)!.pace as string] : undefined;
+                })(),
+            speakingPace: (() => {
+              const segments = asObj(audioPlan?.deliveryMarkup)?.segments;
+              const delivery = Array.isArray(segments) ? asObj(segments[0])?.deliveryMarkup : null;
+              const pace = asObj(delivery)?.pace;
+              return pace === "slow" || pace === "medium" || pace === "fast" ? pace : undefined;
+            })(),
+            speakingRate:
+              typeof audioPlan?.speakingRate === "number" ? audioPlan.speakingRate : undefined,
           });
+          const outputCacheKey =
+            out.provider === providerResolution.identity.provider &&
+            out.model === providerResolution.identity.model
+              ? cacheKey
+              : stableHash({
+                  baseCacheKey: cacheKey,
+                  provider: out.provider,
+                  model: out.model,
+                  configurationFingerprint: out.configurationFingerprint ?? null,
+                });
 
           const spokenScript =
             audioPlan && typeof audioPlan.spokenScript === "string"
@@ -330,11 +461,13 @@ export async function runAudioGenerationForProject(
 
           const metadata: Record<string, unknown> = {
             sceneId: sc.id,
-            cacheKey,
+            cacheKey: outputCacheKey,
+            routingCacheKey: cacheKey,
             stageName: "audio_generation",
             generationConfigVersion: AUDIO_GENERATION_CONFIG_VERSION,
-            providerIdentity: AUDIO_PROVIDER,
-            modelIdentity: AUDIO_MODEL,
+            providerIdentity: out.provider,
+            modelIdentity: out.model,
+            providerConfigurationFingerprint: out.configurationFingerprint,
             continuityHash,
             motionPlanHash,
             audioPlanHash,
@@ -351,6 +484,13 @@ export async function runAudioGenerationForProject(
             failureClass: attempt === 1 ? null : lastFailureClass,
             usedVariant: variant,
             format: out.format,
+            durationSec: out.durationSec,
+            timing: out.timing,
+            voiceIdentity: out.voiceIdentity,
+            warnings: out.warnings ?? [],
+            cost: out.cost ?? null,
+            providerJobId: out.providerJobId ?? null,
+            providerProvenance: out.provenance ?? null,
             status: "ready",
             voiceProfileMap: voiceProfileMapForMetadata(voiceResolved),
             voiceMap,
@@ -360,6 +500,7 @@ export async function runAudioGenerationForProject(
             ambientCue: audioPlan && typeof audioPlan.ambientCue === "object" ? audioPlan.ambientCue : null,
             phase12Version: "12.2",
           };
+          source = out.provider;
 
           const validation = await validateGeneratedAudio({
             outputRoot,
@@ -444,6 +585,15 @@ export async function runAudioGenerationForProject(
         } catch (err) {
           const reason = err instanceof Error ? err.message : "audio generation failed";
           const coreFailureCode = coreFailureCodeFromAudioError(err);
+          const providerFailure =
+            err instanceof AudioProviderError
+              ? {
+                  code: err.code,
+                  retryable: err.retryable,
+                  provider: err.provider ?? null,
+                  providerCode: err.providerCode ?? null,
+                }
+              : null;
           lastFailureClass = failureClassFromReason(reason);
           const prevAttempt = await latestAudioMix(sc.id);
           await prisma.asset.create({
@@ -454,6 +604,7 @@ export async function runAudioGenerationForProject(
               uri: `asset:///failed-audio/${sc.id}/attempt-${attempt}`,
               metadata: {
                 sceneId: sc.id,
+                routingCacheKey: cacheKey,
                 generationAttempt: attempt,
                 usedVariant: variant,
                 failureClass: lastFailureClass,
@@ -461,6 +612,7 @@ export async function runAudioGenerationForProject(
                 previousAssetId: prevAttempt?.id ?? null,
                 status: "failed",
                 coreFailureCode,
+                providerFailure,
               } as object,
               version: (prevAttempt?.version ?? 0) + 1,
               status: "failed",
@@ -482,9 +634,11 @@ export async function runAudioGenerationForProject(
                 failureReason: reason,
                 attempt,
                 variant,
+                providerFailure,
               },
             },
           });
+          if (!shouldRetryAudioProviderError(err)) break;
         }
       }
 
@@ -502,5 +656,5 @@ export async function runAudioGenerationForProject(
     }
   }
 
-  return { sceneCount, assetCount, source: "heuristic", failures };
+  return { sceneCount, assetCount, source, failures };
 }

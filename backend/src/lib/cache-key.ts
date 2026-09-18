@@ -45,3 +45,34 @@ export type SceneCacheKeyInput = {
 export function buildSceneCacheKey(input: SceneCacheKeyInput): string {
   return stableHash(input);
 }
+
+/** Legacy audio identity used before provider-neutral voice/config fields existed. */
+export function buildLegacyAudioCacheKey(input: {
+  stageName: "audio_generation";
+  sceneId: string;
+  continuityHash: string | null;
+  motionPlanHash: string | null;
+  fallbackVariant: string | null;
+  promptVersion: number | null;
+  audioPlanHash: string;
+  upstreamActiveAssetHash: string | null;
+}): string {
+  return stableHash({
+    stageName: input.stageName,
+    sceneId: input.sceneId,
+    provider: "heuristic",
+    model: "heuristic-audio-json-v1",
+    generationConfigVersion: "audio-v5-phase12",
+    sceneImageMode: "",
+    promptVersion: input.promptVersion,
+    fallbackVariant: input.fallbackVariant,
+    continuityHash: input.continuityHash,
+    characterReferenceFingerprint: null,
+    sceneImageReferenceMode: null,
+    providerRoute: null,
+    motionPlanHash: input.motionPlanHash,
+    audioPlanHash: input.audioPlanHash,
+    subtitlePlanHash: null,
+    upstreamActiveAssetHash: input.upstreamActiveAssetHash,
+  });
+}
