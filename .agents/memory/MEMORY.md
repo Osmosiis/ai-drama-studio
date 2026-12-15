@@ -1,3 +1,4 @@
 - [Pinned pnpm on Replit](pinned-pnpm-replit.md) — use Corepack for pnpm 9.15.4; the system pnpm 10 wrapper can recursively self-install and exhaust resources.
 - [Speech provider boundaries](speech-provider-boundaries.md) — canonical voices are engine identities; cache and fallback routes must include every actual provider mapping.
 - [Language-model boundary](language-model-boundary.md) — engine stages own prompts/schemas; adapters own transport, parsing, auth, and normalized provider failures.
+- [Video provider boundary](video-provider-boundary.md) — use discriminated pending/completed async outcomes, request-aware capability checks, and one canonical route fingerprint for fallback and cache.

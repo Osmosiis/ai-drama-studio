@@ -14,6 +14,8 @@ export type OpenAiVideoGenInput = {
   statusUrl?: string | null;
   pollIntervalMs: number;
   timeoutMs: number;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
 };
 
 export type OpenAiVideoGenResult = {
@@ -23,6 +25,14 @@ export type OpenAiVideoGenResult = {
   generationModel: string;
   providerJobId?: string;
   jobStatus?: "submitted" | "processing" | "succeeded" | "failed" | "cancelled";
+};
+
+export type OpenAiVideoStatusResult = {
+  providerJobId: string;
+  rawStatus: string | null;
+  progress?: number;
+  hasOutput: boolean;
+  failureReason?: string;
 };
 
 type VideoPayload = Record<string, unknown>;
@@ -85,8 +95,8 @@ function detectUnsupported(status: number, body: string): PerformanceVideoError 
   return null;
 }
 
-async function fetchVideoBytes(url: string): Promise<Buffer> {
-  const res = await fetch(url);
+async function fetchVideoBytes(url: string, fetchImpl: typeof fetch): Promise<Buffer> {
+  const res = await fetchImpl(url);
   if (!res.ok) {
     throw new PerformanceVideoError(
       `openai_video_download_failed:${res.status}`,
@@ -96,6 +106,59 @@ async function fetchVideoBytes(url: string): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
+export async function fetchOpenAiVideoJobStatus(input: {
+  providerJobId: string;
+  apiKey: string;
+  apiUrl?: string | null;
+  statusUrl?: string | null;
+  fetchImpl?: typeof fetch;
+}): Promise<OpenAiVideoStatusResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const url = input.apiUrl?.trim() || "https://api.openai.com/v1/videos/generations";
+  const statusBase = input.statusUrl?.trim() || url.replace(/\/generations\/?$/, "");
+  const stRes = await fetchImpl(`${statusBase}/${input.providerJobId}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+    },
+  });
+  const stText = await stRes.text();
+  if (!stRes.ok) {
+    const unsupported = detectUnsupported(stRes.status, stText);
+    if (unsupported) throw unsupported;
+    throw new PerformanceVideoError(
+      `openai_video_status_failed:${stRes.status}:${stText.slice(0, 240)}`,
+      PerformanceVideoFailureCode.PROVIDER_REQUEST,
+    );
+  }
+  let stJson: VideoPayload;
+  try {
+    stJson = JSON.parse(stText) as VideoPayload;
+  } catch {
+    throw new PerformanceVideoError(
+      `openai_video_status_invalid_json:${stText.slice(0, 180)}`,
+      PerformanceVideoFailureCode.PROVIDER_RESPONSE,
+    );
+  }
+  const hasOutput = Boolean(urlFromPayload(stJson) || b64FromPayload(stJson));
+  const rawStatus = statusFromPayload(stJson);
+  const progress = typeof stJson.progress === "number" ? stJson.progress : undefined;
+  const errObj = asObj(stJson.error);
+  const failureReason =
+    typeof errObj?.message === "string"
+      ? errObj.message
+      : typeof stJson.failure_reason === "string"
+        ? stJson.failure_reason
+        : undefined;
+  return {
+    providerJobId: input.providerJobId,
+    rawStatus,
+    progress,
+    hasOutput,
+    failureReason,
+  };
+}
+
 /**
  * Calls an OpenAI-compatible video generations endpoint when available.
  * Fails with a typed error when the API is missing, returns non-OK, or body is not video bytes.
@@ -103,10 +166,12 @@ async function fetchVideoBytes(url: string): Promise<Buffer> {
 export async function generateOpenAiPerformanceVideoFile(
   input: OpenAiVideoGenInput,
 ): Promise<OpenAiVideoGenResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const sleepImpl = input.sleepImpl ?? sleep;
   const url =
     input.apiUrl?.trim() ||
     "https://api.openai.com/v1/videos/generations";
-  const res = await fetch(url, {
+  const res = await fetchImpl(url, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${input.apiKey}`,
@@ -143,7 +208,7 @@ export async function generateOpenAiPerformanceVideoFile(
   const immediateUrl = urlFromPayload(json);
   const immediateB64 = b64FromPayload(json);
   if (immediateUrl) {
-    buffer = await fetchVideoBytes(immediateUrl);
+    buffer = await fetchVideoBytes(immediateUrl, fetchImpl);
   } else if (immediateB64) {
     buffer = Buffer.from(immediateB64, "base64");
   } else {
@@ -168,8 +233,8 @@ export async function generateOpenAiPerformanceVideoFile(
           PerformanceVideoFailureCode.PROVIDER_REQUEST,
         );
       }
-      await sleep(input.pollIntervalMs);
-      const stRes = await fetch(`${statusBase}/${id}`, {
+      await sleepImpl(input.pollIntervalMs);
+      const stRes = await fetchImpl(`${statusBase}/${id}`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${input.apiKey}`,
@@ -196,7 +261,7 @@ export async function generateOpenAiPerformanceVideoFile(
       const u = urlFromPayload(stJson);
       const b64 = b64FromPayload(stJson);
       if (u) {
-        buffer = await fetchVideoBytes(u);
+        buffer = await fetchVideoBytes(u, fetchImpl);
         break;
       }
       if (b64) {
