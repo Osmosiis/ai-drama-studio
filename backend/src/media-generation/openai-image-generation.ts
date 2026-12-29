@@ -2,6 +2,7 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, relative, resolve } from "node:path";
 import { serverEnv } from "../config/env.js";
 import { MediaFailureCode, MediaGenerationError } from "./media-generation-errors.js";
+import { DEFAULT_CONDITIONED_IMAGE_MODEL } from "./scene-image-openai-route.js";
 
 export type OpenAiSceneImageInput = {
   projectId: string;
@@ -175,22 +176,24 @@ async function generateOpenAiSceneImageEdits(input: OpenAiSceneImageInput): Prom
   }
 
   const model =
-    input.effectiveModel ?? (serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || "gpt-image-1");
+    input.effectiveModel ?? (serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || DEFAULT_CONDITIONED_IMAGE_MODEL);
   const size = serverEnv.OPENAI_IMAGE_EDITS_SIZE?.trim() || "1024x1536";
 
   const form = new FormData();
   form.append("model", model);
   form.append("prompt", buildConditionedEditPrompt(input.prompt));
   form.append("size", size);
-  const q = serverEnv.OPENAI_IMAGE_EDITS_QUALITY;
-  if (q) form.append("quality", q);
+  // Pinned so that the API's "auto" setting cannot pick a more expensive tier.
+  form.append("quality", serverEnv.OPENAI_IMAGE_EDITS_QUALITY ?? "medium");
 
   let i = 0;
   for (const abs of paths) {
     const buf = await readFile(abs);
     const mime = abs.toLowerCase().endsWith(".jpg") || abs.toLowerCase().endsWith(".jpeg")
       ? "image/jpeg"
-      : "image/png";
+      : abs.toLowerCase().endsWith(".webp")
+        ? "image/webp"
+        : "image/png";
     const blob = new Blob([buf], { type: mime });
     form.append("image[]", blob, basename(abs) || `ref-${i}.png`);
     i += 1;

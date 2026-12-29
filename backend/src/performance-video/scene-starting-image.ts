@@ -7,6 +7,7 @@ import { stableHash } from "../lib/cache-key.js";
 import { prisma } from "../lib/prisma.js";
 import { resolveCharacterReferencePortraits } from "../media-generation/character-reference-resolve.js";
 import { validateGeneratedMedia } from "../media-generation/validate-media-generation.js";
+import { DEFAULT_CONDITIONED_IMAGE_MODEL } from "../media-generation/scene-image-openai-route.js";
 import { resolveImageGenerationProvider } from "../providers/image-generation-registry.js";
 import { serverEnv } from "../config/env.js";
 import type { VideoReferenceAsset } from "../providers/video-generation.js";
@@ -87,7 +88,7 @@ export async function ensureSceneStartingImage(input: {
     imageMode: "strict",
     routeResolver: () => ({
       route: "edits",
-      effectiveModel: serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || "gpt-image-1",
+      effectiveModel: serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || DEFAULT_CONDITIONED_IMAGE_MODEL,
     }),
   });
   resolution.provider.validateConfiguration();

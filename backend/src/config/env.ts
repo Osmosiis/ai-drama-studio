@@ -155,7 +155,7 @@ const EnvSchema = z
     /**
      * Phase 13.1 — OpenAI image path for scene stills when SCENE_IMAGE_PROVIDER=openai.
      * `text` — `/v1/images/generations` only (OPENAI_IMAGE_MODEL, default dall-e-3).
-     * `conditioned` — `/v1/images/edits` with reference PNGs (OPENAI_IMAGE_CONDITIONED_MODEL, default gpt-image-1); requires ≥1 resolved portrait.
+     * `conditioned` — `/v1/images/edits` with reference PNGs (OPENAI_IMAGE_CONDITIONED_MODEL, default gpt-image-2.6-sunburst); requires ≥1 resolved portrait.
      * `auto` — use edits when resolved portraits exist, else generations.
      */
     SCENE_IMAGE_REFERENCE_MODE: z.preprocess(

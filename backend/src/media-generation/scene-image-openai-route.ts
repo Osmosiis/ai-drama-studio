@@ -1,6 +1,9 @@
 import { serverEnv } from "../config/env.js";
 import { MediaFailureCode, MediaGenerationError } from "./media-generation-errors.js";
 
+/** `gpt-image-1` was shut down on 2026-10-23. */
+export const DEFAULT_CONDITIONED_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+
 export type SceneImageOpenAiRoutePlan = {
   route: "generations" | "edits";
   /** Model string used for cache keys and metadata (DALL·E 3 vs GPT Image). */
@@ -19,7 +22,7 @@ export function resolveSceneImageOpenAiRoute(input: {
 
   const mode = serverEnv.SCENE_IMAGE_REFERENCE_MODE;
   const genModel = serverEnv.OPENAI_IMAGE_MODEL?.trim() || "dall-e-3";
-  const condModel = serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || "gpt-image-1";
+  const condModel = serverEnv.OPENAI_IMAGE_CONDITIONED_MODEL?.trim() || DEFAULT_CONDITIONED_IMAGE_MODEL;
 
   if (mode === "conditioned") {
     if (input.resolvedPortraitCount === 0) {

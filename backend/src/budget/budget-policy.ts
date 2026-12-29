@@ -23,6 +23,8 @@ export const DEFAULT_PROVIDER_COST_USD: Record<string, number> = {
   /** Approximate per-image standard quality (tune to your org). */
   "dall-e-3": 0.08,
   "gpt-image-1": 0.06,
+  /** Medium quality 1024x1536 edit with reference images (Dec 2026). Estimate only. */
+  "gpt-image-2.6-sunburst": 0.08,
   "sora-2": 0.5,
   /** 8s clip at 12 credits/s, $0.01/credit (Runway list price, Dec 2026). Estimate only. */
   "gen4.5": 0.96,

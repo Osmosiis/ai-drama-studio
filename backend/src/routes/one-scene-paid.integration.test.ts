@@ -159,7 +159,8 @@ test("one-scene handoff, attempt limit, approval and job resume", { timeout: 280
       assert.deepEqual(used(), { claude: 1, image: 1, video: 1, speech: 1 });
 
       const references = imageForm!.getAll("image[]") as File[];
-      assert.equal(imageForm!.get("model"), "gpt-image-1");
+      assert.equal(imageForm!.get("model"), "gpt-image-2.6-sunburst");
+      assert.equal(imageForm!.get("quality"), "medium");
       const bytes = await Promise.all(references.map(async (f) => Buffer.from(await f.arrayBuffer())));
       assert.equal(bytes.length, 2);
       assert.ok(bytes.some((b) => b.equals(daniel)) && bytes.some((b) => b.equals(zara)));
