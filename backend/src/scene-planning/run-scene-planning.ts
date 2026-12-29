@@ -40,7 +40,7 @@ export async function runScenePlanningForProject(
     project.characters,
     project.locations,
     project.seriesState,
-    projectLanguageModelResolver(project.providerSelections),
+    projectLanguageModelResolver(project.providerSelections, project.id),
   );
   assertSelectedLanguageModelUsed(project.providerSelections, "scene_planning", result.generation);
   validateScenePlanningOrThrow(project.episodes, result.scenePatches);

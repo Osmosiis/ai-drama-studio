@@ -102,7 +102,7 @@ export function ProviderSelectionPanel({
         </p>
       )}
       <p className="muted" style={{ marginBottom: 0 }}>
-        Heuristic image output is a local placeholder, not spoken audio or moving video. Narration is assembled as separate audio; no lip-sync is performed. Selected providers do not silently fall back.
+        Paid performance video needs OpenAI under Scene images: it draws each scene's starting frame from your character references, using your OpenAI key. Heuristic image output is a local placeholder, not spoken audio or moving video. Narration is assembled as separate audio; no lip-sync is performed. Selected providers do not silently fall back.
       </p>
     </section>
   );

@@ -27,6 +27,9 @@ export type PerformanceVideoProviderRequest = {
   referenceImageAssets?: VideoReferenceAsset[];
   continuity?: { characterIdentity?: string; locationIdentity?: string; fingerprint?: string };
   outputRoot?: string;
+  startingImage?: VideoReferenceAsset;
+  resumeProviderJobId?: string;
+  onJobSubmitted?: (providerJobId: string) => Promise<void>;
 };
 
 export type PerformanceVideoProviderResult = VideoGenerationCompletedResult;
@@ -42,10 +45,17 @@ export function performanceRequestFromPlan(
     targetDurationSec: req.plan.targetDurationSec,
     aspectRatio: req.aspectRatio ?? "9:16",
     profile: req.plan.clipSpecVersion,
-    referenceImageAssets:
-      req.referenceImageAssets && req.referenceImageAssets.length > 0
-        ? req.referenceImageAssets
-        : undefined,
+    // A scene-specific starting image replaces the character portraits as the video input.
+    ...(req.startingImage
+      ? { sourceImageAssets: [req.startingImage], requireImageToVideo: true }
+      : {
+          referenceImageAssets:
+            req.referenceImageAssets && req.referenceImageAssets.length > 0
+              ? req.referenceImageAssets
+              : undefined,
+        }),
+    resumeProviderJobId: req.resumeProviderJobId,
+    onJobSubmitted: req.onJobSubmitted,
     continuity: req.continuity,
     motionPlan: { actionBeats: req.plan.actionBeats, cameraBeat: req.plan.cameraBeat },
     cameraMovement: req.plan.cameraBeat,

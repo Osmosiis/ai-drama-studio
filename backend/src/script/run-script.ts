@@ -42,7 +42,7 @@ export async function runScriptForProject(projectId: string): Promise<RunScriptR
     project.characters,
     project.locations,
     project.seriesState,
-    projectLanguageModelResolver(project.providerSelections),
+    projectLanguageModelResolver(project.providerSelections, project.id),
   );
   assertSelectedLanguageModelUsed(project.providerSelections, "script", result.generation);
 

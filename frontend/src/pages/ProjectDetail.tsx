@@ -19,6 +19,7 @@ import { apiBaseUrl, apiGet, apiSend, ApiError } from "../api/client";
 import { Layout } from "../components/Layout";
 import { StageProgress } from "../components/StageProgress";
 import { ProviderSelectionPanel } from "../components/ProviderSelectionPanel";
+import { PaidAttemptsPanel } from "../components/PaidAttemptsPanel";
 
 function checkpointCompleted(cp: unknown): string[] | undefined {
   if (cp && typeof cp === "object" && "completedStages" in cp) {
@@ -676,6 +677,8 @@ export function ProjectDetail() {
         <span className="muted">id: {project.id}</span>
       </p>
       {error && <div className="error-banner">{error}</div>}
+
+      <PaidAttemptsPanel projectId={project.id} refreshKey={events} />
 
       <div className="panel">
         <h2>Settings</h2>

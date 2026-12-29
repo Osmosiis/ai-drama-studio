@@ -27,7 +27,7 @@ export async function runPlanningForProject(projectId: string): Promise<RunPlann
   const { plan, source } = await buildPlanBestEffort(
     project,
     profile,
-    projectLanguageModelResolver(project.providerSelections),
+    projectLanguageModelResolver(project.providerSelections, project.id),
   );
   assertSelectedLanguageModelUsed(project.providerSelections, "planning", plan.generation);
 

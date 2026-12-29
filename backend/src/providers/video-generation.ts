@@ -40,6 +40,9 @@ export type VideoGenerationRequest = {
   referenceImageAssets?: VideoReferenceAsset[];
   requireImageToVideo?: boolean;
   requireReferenceImages?: boolean;
+  /** Collect this already-submitted job instead of submitting (and paying for) a new one. */
+  resumeProviderJobId?: string;
+  onJobSubmitted?: (providerJobId: string) => Promise<void>;
   continuity?: { characterIdentity?: string; locationIdentity?: string; fingerprint?: string };
   motionPlan?: Record<string, unknown>;
   cameraMovement?: string;

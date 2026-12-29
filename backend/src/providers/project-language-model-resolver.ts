@@ -1,4 +1,5 @@
 import type { ProjectProviderSelections } from "@ai-drama/contracts";
+import { runPaidAttempt } from "../budget/paid-attempts.js";
 import {
   resolveLanguageModelProvider,
   type LanguageModelResolver,
@@ -36,15 +37,46 @@ function lockProviderSelection(provider: LanguageModelProvider): LanguageModelPr
   };
 }
 
+/** Counts every paid request for a project stage against the durable attempt limit. */
+function limitPaidRequests(
+  resolution: ReturnType<LanguageModelResolver>,
+  projectId: string | undefined,
+  purpose: LanguageModelPurpose,
+): ReturnType<LanguageModelResolver> {
+  if (!resolution || !projectId) return resolution;
+  const { provider } = resolution;
+  return {
+    ...resolution,
+    provider: {
+      metadata: provider.metadata,
+      validateConfiguration: () => provider.validateConfiguration(),
+      generate: (request) =>
+        runPaidAttempt(
+          {
+            projectId,
+            scopeId: projectId,
+            capability: purpose,
+            provider: provider.metadata.identity.provider,
+            model: provider.metadata.identity.model,
+          },
+          () => provider.generate(request),
+        ),
+    },
+  };
+}
+
 function selectionsFromJson(value: unknown): ProjectProviderSelections | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as ProjectProviderSelections;
 }
 
-export function projectLanguageModelResolver(providerSelections: unknown): LanguageModelResolver {
+export function projectLanguageModelResolver(
+  providerSelections: unknown,
+  projectId?: string,
+): LanguageModelResolver {
   const selections = selectionsFromJson(providerSelections);
   return (purpose: LanguageModelPurpose) => {
-    if (!selections) return resolveLanguageModelProvider(purpose);
+    if (!selections) return limitPaidRequests(resolveLanguageModelProvider(purpose), projectId, purpose);
     const selected =
       purpose === "scene_planning" ? selections.scenePlanning : selections.planning;
     if (!selected) {
@@ -54,7 +86,11 @@ export function projectLanguageModelResolver(providerSelections: unknown): Langu
         { retryable: false },
       );
     }
-    const resolution = resolveLanguageModelProvider(purpose, { providerName: selected });
+    const resolution = limitPaidRequests(
+      resolveLanguageModelProvider(purpose, { providerName: selected }),
+      projectId,
+      purpose,
+    );
     return resolution ? { ...resolution, provider: lockProviderSelection(resolution.provider) } : null;
   };
 }

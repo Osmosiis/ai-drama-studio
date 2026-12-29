@@ -5,6 +5,7 @@ import { CoreMediaError, CoreMediaFailureCode } from "../core-media/core-media-e
 import { emitBudgetEvent } from "../budget/budget-events.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
+import { PaidAttemptBlockedError, rejectPaidResult, runPaidAttempt } from "../budget/paid-attempts.js";
 import { buildSceneCacheKey, stableHash } from "../lib/cache-key.js";
 import { loadConfig } from "../lib/config.js";
 import { prisma } from "../lib/prisma.js";
@@ -389,15 +390,25 @@ export async function runAudioGenerationForProject(
 
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         const variant: "primary" | "fallback" = attempt === 1 ? "primary" : "fallback";
+        // Retry hints are spoken aloud by a real voice, so never add them for a paid provider.
         const narrationAttempt =
-          variant === "primary"
+          variant === "primary" || providerResolution.identity.provider === "elevenlabs"
             ? narration
             : `${narration} Retry tone hint: ${retryHintForClass(sc, lastFailureClass)}`;
         const prev = await latestAudioMix(sc.id);
         const nextVersion = (prev?.version ?? 0) + 1;
         const previousAssetId = prev?.id ?? null;
         try {
-          const out = await generateSceneAudioMix(provider, {
+          const out = await runPaidAttempt(
+            {
+              projectId,
+              scopeId: sc.id,
+              capability: "narration",
+              provider: providerResolution.identity.provider,
+              model: providerResolution.identity.model,
+              requestKey: cacheKey,
+            },
+            () => generateSceneAudioMix(provider, {
             outputRoot,
             projectId,
             scene: sc,
@@ -449,7 +460,8 @@ export async function runAudioGenerationForProject(
             })(),
             speakingRate:
               typeof audioPlan?.speakingRate === "number" ? audioPlan.speakingRate : undefined,
-          });
+          }),
+          );
           const outputCacheKey =
             out.provider === providerResolution.identity.provider &&
             out.model === providerResolution.identity.model
@@ -540,6 +552,7 @@ export async function runAudioGenerationForProject(
               },
             });
             assetCount += 1;
+            await rejectPaidResult({ projectId, scopeId: sc.id, capability: "narration" }, validation.failureReason ?? "validation failed");
             await prisma.pipelineEvent.create({
               data: {
                 projectId,
@@ -594,6 +607,19 @@ export async function runAudioGenerationForProject(
           success = true;
           break;
         } catch (err) {
+          if (err instanceof PaidAttemptBlockedError) {
+            await prisma.pipelineEvent.create({
+              data: {
+                projectId,
+                ...(options.runId ? { runId: options.runId } : {}),
+                stage: "audio_generation",
+                level: "error",
+                message: err.message,
+                payload: { sceneId: sc.id },
+              },
+            });
+            break;
+          }
           const reason = err instanceof Error ? err.message : "audio generation failed";
           const coreFailureCode = coreFailureCodeFromAudioError(err);
           const providerFailure =

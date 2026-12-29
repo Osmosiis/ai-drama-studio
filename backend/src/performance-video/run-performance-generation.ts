@@ -3,6 +3,15 @@ import { assetRootAbsolutePath, serverEnv } from "../config/env.js";
 import { emitBudgetEvent } from "../budget/budget-events.js";
 import { getBudgetPolicy, type BudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
+import { PaidAttemptBlockedError, rejectPaidResult, runPaidAttempt } from "../budget/paid-attempts.js";
+import { resolveAudioGenerationProvider } from "../providers/audio-generation-registry.js";
+import {
+  assertStartingImageProvider,
+  ensureSceneStartingImage,
+  sceneReferences,
+  selectedImageProvider,
+  type SceneStartingImage,
+} from "./scene-starting-image.js";
 import { stableHash } from "../lib/cache-key.js";
 import { loadConfig } from "../lib/config.js";
 import { prisma } from "../lib/prisma.js";
@@ -186,6 +195,19 @@ export async function runPerformanceGenerationForProject(
   }));
   const continuityHash = stableHash(project.seriesState ?? null);
 
+  // Check everything that can be checked for free before the first paid request.
+  const videoIsPaid = ["runway", "openai"].includes(providerResolution.identity.provider);
+  const useStartingImage = videoIsPaid || selectedImageProvider(project.providerSelections) === "openai";
+  if (useStartingImage) {
+    assertStartingImageProvider(project.providerSelections);
+    providerResolution.provider.validateConfiguration();
+    const narration = (project.providerSelections as { narration?: string } | null)?.narration;
+    if (narration === "elevenlabs") resolveAudioGenerationProvider({ configuredProvider: narration });
+    for (const ep of project.episodes) {
+      for (const sc of ep.scenes) await sceneReferences(projectId, sc, project.characters);
+    }
+  }
+
   const failures: PerformanceFailure[] = [];
   let assetCount = 0;
   let sceneCount = 0;
@@ -239,6 +261,38 @@ export async function runPerformanceGenerationForProject(
         typeof sceneMotion?.emotionTag === "string" ? sceneMotion.emotionTag : undefined;
 
       const planHash = performancePlanHash(plan);
+      let startingImage: SceneStartingImage | undefined;
+      if (useStartingImage) {
+        try {
+          startingImage = await ensureSceneStartingImage({
+            projectId,
+            runId: options.runId,
+            scene: sc,
+            characters: project.characters,
+            locations: project.locations,
+            blueprintTone: project.blueprint?.tone ?? null,
+            outputRoot,
+          });
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          await prisma.scene.update({
+            where: { id: sc.id },
+            data: { status: "failed", retryCount: { increment: 1 } },
+          });
+          await prisma.pipelineEvent.create({
+            data: {
+              projectId,
+              runId: options.runId ?? null,
+              stage: "performance_generation",
+              level: "error",
+              message: "Scene starting image failed",
+              payload: { sceneId: sc.id, error: reason },
+            },
+          });
+          failures.push({ sceneId: sc.id, reason });
+          continue;
+        }
+      }
       const baseRequestIdentity = stableHash({
         sceneId: sc.id,
         prompt: plan.performancePrompt,
@@ -250,6 +304,8 @@ export async function runPerformanceGenerationForProject(
         shotType: shotType ?? null,
         emotion: emotion ?? null,
         characterReferences: charCtx.fingerprint,
+        startingImage: startingImage?.provenance.cacheKey ?? null,
+        startingImageAsset: startingImage?.provenance.assetId ?? null,
         continuity: continuityHash,
       });
 
@@ -365,7 +421,19 @@ export async function runPerformanceGenerationForProject(
         const previousAssetId = prev?.id ?? null;
 
         try {
-          const out = await generatePerformanceVideoClip({
+          const out = await runPaidAttempt(
+            {
+              projectId,
+              scopeId: sc.id,
+              capability: "video",
+              provider: providerResolution.identity.provider,
+              model: providerResolution.identity.model,
+              requestKey: routingCacheKey,
+            },
+            (job) => generatePerformanceVideoClip({
+            resumeProviderJobId: job.resumeProviderJobId,
+            onJobSubmitted: job.onJobSubmitted,
+            startingImage: startingImage?.frame,
             projectId,
             sceneId: sc.id,
             attempt: nextVersion,
@@ -382,7 +450,8 @@ export async function runPerformanceGenerationForProject(
               fingerprint: continuityHash,
             },
             outputRoot,
-          });
+          }),
+          );
 
           const outputCacheKey =
             out.provider === providerResolution.identity.provider &&
@@ -423,6 +492,7 @@ export async function runPerformanceGenerationForProject(
             fallbackReason,
             provenance: out.provenance,
             characterReferenceFingerprint: charCtx.fingerprint,
+            startingImage: startingImage?.provenance ?? null,
             performancePlanHash: planHash,
             generationSource: out.provider,
             generationModel: out.model,
@@ -454,6 +524,7 @@ export async function runPerformanceGenerationForProject(
               },
             });
             assetCount += 1;
+            await rejectPaidResult({ projectId, scopeId: sc.id, capability: "video" }, lastFailureReason);
             continue;
           }
 
@@ -495,6 +566,12 @@ export async function runPerformanceGenerationForProject(
           success = true;
           break;
         } catch (err) {
+          if (err instanceof PaidAttemptBlockedError) {
+            // Nothing was sent. Keep the reason from the request that was sent, if any.
+            lastFailureReason = attempt === 1 ? err.message : `${lastFailureReason} ${err.message}`;
+            lastFailureCode = lastFailureCode ?? err.code;
+            break;
+          }
           const reason = err instanceof Error ? err.message : String(err);
           const code =
             err instanceof PerformanceVideoError

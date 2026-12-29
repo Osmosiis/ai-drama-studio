@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "SCENE_IMAGE_PROVIDER=heuristic SCENE_IMAGE_MODE=fallback NODE_ENV=test PAID_PROVIDER_GENERATION_ENABLED=true tsx --import ./test-offline.mjs --test --test-concurrency=1 $(find src -name '*.test.ts' | sort)",
+    "fixture:one-scene": "tsx src/fixtures/create-one-scene.ts",
     "lint": "echo \"no linter configured\""
   },
   "dependencies": {

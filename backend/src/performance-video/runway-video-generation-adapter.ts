@@ -219,18 +219,23 @@ export class RunwayVideoGenerationAdapter implements VideoGenerationProvider {
     if (useImage) {
       body.promptImage = await this.imageDataUri(image!);
     }
-    const started = (await (
-      await this.request(useImage ? "/v1/image_to_video" : "/v1/text_to_video", {
-        method: "POST",
-        body: JSON.stringify(body),
-      })
-    ).json()) as RunwayTask;
+    const resume = checked.request.resumeProviderJobId;
+    const started = resume
+      ? await this.fetchTask(resume)
+      : ((await (
+          await this.request(useImage ? "/v1/image_to_video" : "/v1/text_to_video", {
+            method: "POST",
+            body: JSON.stringify(body),
+          })
+        ).json()) as RunwayTask);
     if (!started.id) {
       throw new VideoProviderError("Runway did not return a task id", "non_retryable_generation_failure", {
         provider: "runway",
         retryable: false,
       });
     }
+
+    if (!resume) await checked.request.onJobSubmitted?.(started.id);
 
     const deadline = Date.now() + this.timeoutMs;
     let task: RunwayTask = started;

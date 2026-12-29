@@ -154,6 +154,8 @@ model Project {
   validations           ValidationResult[]
   pipelineEvents        PipelineEvent[]
   continuitySnapshots   ContinuitySnapshot[]
+  paidAttempts          PaidAttempt[]
+  paidAttemptApprovals  PaidAttemptApproval[]
 
   @@index([accountId])
 }
@@ -322,4 +324,38 @@ model PipelineEvent {
   message    String
   payload    Json?
   createdAt  DateTime @default(now())
+}
+
+/// One row per paid provider request, written before the request is sent.
+model PaidAttempt {
+  id            String   @id @default(uuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Scene id for media, project id for language-model stages.
+  scopeId       String
+  capability    String
+  attempt       Int
+  /// reserved | submitted | succeeded | failed | ambiguous
+  status        String
+  provider      String
+  model         String
+  requestKey    String?
+  providerJobId String?
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([projectId, scopeId, capability, attempt])
+}
+
+/// Explicit user approval for one more paid request past the limit.
+model PaidAttemptApproval {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scopeId    String
+  capability String
+  createdAt  DateTime @default(now())
+
+  @@index([projectId, scopeId, capability])
 }

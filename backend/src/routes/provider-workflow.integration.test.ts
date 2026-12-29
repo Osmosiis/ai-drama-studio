@@ -6,10 +6,10 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 /**
- * Offline end-to-end run of Claude + Runway + ElevenLabs through the real routes.
- * Only the three provider HTTP APIs are faked; media is real ffmpeg output.
+ * Offline end-to-end run of Claude, OpenAI scene images, Runway and ElevenLabs through the real routes.
+ * Only the four provider HTTP APIs are faked; media is real ffmpeg output.
  */
-test("Claude + Runway + ElevenLabs reaches a final MP4 without an OpenAI key", { timeout: 240_000 }, async () => {
+test("Claude planning, OpenAI scene images, Runway and ElevenLabs reach a final MP4", { timeout: 240_000 }, async () => {
   const work = mkdtempSync(join(tmpdir(), "provider-workflow-"));
   const ffmpeg = (...args: string[]) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
   ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:duration=4", join(work, "voice.mp3"));
@@ -23,15 +23,18 @@ test("Claude + Runway + ElevenLabs reaches a final MP4 without an OpenAI key", {
   const voice = readFileSync(join(work, "voice.mp3"));
   const portrait = readFileSync(join(work, "portrait.png"));
 
-  delete process.env.OPENAI_API_KEY;
   Object.assign(process.env, {
     ASSET_ROOT: join(work, "assets"),
+    OPENAI_API_KEY: "fake-openai",
     ANTHROPIC_API_KEY: "fake-anthropic",
     RUNWAY_API_KEY: "fake-runway",
     ELEVENLABS_API_KEY: "fake-elevenlabs",
     ELEVENLABS_VOICE_ID: "fake-voice",
   });
 
+  ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1024x1536", "-frames:v", "1", join(work, "scene.png"));
+  const sceneImage = readFileSync(join(work, "scene.png")).toString("base64");
+  let imageCalls = 0;
   const calls: string[] = [];
   const runwayBodies: Array<Record<string, unknown>> = [];
   const speechBodies: Array<Record<string, unknown>> = [];
@@ -46,6 +49,10 @@ test("Claude + Runway + ElevenLabs reaches a final MP4 without an OpenAI key", {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
+    if (url === "https://api.openai.com/v1/images/edits") {
+      imageCalls++;
+      return json({ data: [{ b64_json: sceneImage }] });
+    }
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, any>) : {};
     if (url === "https://api.anthropic.com/v1/messages") {
       const schema = body.output_config.format.schema;
@@ -104,6 +111,7 @@ test("Claude + Runway + ElevenLabs reaches a final MP4 without an OpenAI key", {
       providerSelections: {
         planning: "anthropic",
         scenePlanning: "anthropic",
+        image: "openai",
         video: "runway",
         narration: "elevenlabs",
       },
@@ -133,20 +141,21 @@ test("Claude + Runway + ElevenLabs reaches a final MP4 without an OpenAI key", {
     const detail = JSON.stringify(errors.map((e) => [e.stage, e.message, e.payload])).slice(0, 3000);
     assert.equal(status, "completed", detail);
 
-    // No OpenAI traffic, and every Claude schema obeys the structured-output rules.
-    assert.ok(!calls.some((url) => url.includes("openai")));
+    // OpenAI is used for scene images only, and every Claude schema obeys the structured-output rules.
+    assert.ok(calls.filter((url) => url.includes("openai")).every((url) => url.endsWith("/v1/images/edits")));
     assert.ok(claudeSchemas.length > 0);
     assert.equal(claudeSchemas.length, 4, "planning, continuity, script, scene planning");
     for (const schema of claudeSchemas) assert.doesNotMatch(schema, /"additionalProperties":\{/);
     const character = await prisma.character.findFirstOrThrow({ where: { projectId } });
     assert.deepEqual(character.appearanceTraits, { detail: "fake" });
 
-    // The uploaded reference reaches Runway byte for byte, using only documented fields.
+    // Each scene sends its own generated starting frame to Runway, using only documented fields.
     const sceneCount = await prisma.scene.count({ where: { episode: { projectId } } });
     assert.equal(runwayBodies.length, sceneCount);
+    assert.equal(imageCalls, sceneCount);
     for (const body of runwayBodies) {
       assert.equal(body.endpoint, "image_to_video");
-      assert.equal(body.promptImage, `data:image/png;base64,${portrait.toString("base64")}`);
+      assert.match(String(body.promptImage), /^data:image\/jpeg;base64,/);
       assert.equal(body.ratio, "720:1280");
       assert.equal("position" in body, false);
       assert.ok(Number(body.duration) >= 5 && Number(body.duration) <= 10, "clip length follows the narration");

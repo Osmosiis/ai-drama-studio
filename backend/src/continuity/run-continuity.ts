@@ -35,7 +35,7 @@ export async function runContinuityForProject(
   const { result, source } = await buildContinuityBestEffort(
     project,
     project.blueprint,
-    projectLanguageModelResolver(project.providerSelections),
+    projectLanguageModelResolver(project.providerSelections, project.id),
   );
   assertSelectedLanguageModelUsed(project.providerSelections, "continuity", result.generation);
 

@@ -45,6 +45,8 @@ import { runSubtitleGenerationForProject } from "../subtitle-generation/run-subt
 import { runAssemblyForProject } from "../assembly/run-assembly.js";
 import { runValidationForProject } from "../validation/run-validation.js";
 import { runRepairForProject } from "../repair/run-repair.js";
+import { approvePaidAttempt, listPaidAttempts } from "../budget/paid-attempts.js";
+import { assertStartingImageProvider } from "../performance-video/scene-starting-image.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
 import { assetRootAbsolutePath } from "../config/env.js";
@@ -1140,6 +1142,22 @@ export async function registerProjectRoutes(app: FastifyInstance) {
     },
   );
 
+  app.get<{ Params: { id: string } }>("/projects/:id/paid-attempts", async (req) =>
+    listPaidAttempts(req.params.id),
+  );
+
+  app.post<{ Params: { id: string }; Body: { scopeId?: string; capability?: string } }>(
+    "/projects/:id/paid-attempts/approve",
+    async (req, reply) => {
+      const { scopeId, capability } = req.body ?? {};
+      if (!scopeId || !capability || !(await approvePaidAttempt(req.params.id, scopeId, capability))) {
+        reply.code(400);
+        return { error: "Nothing is waiting for approval for that scene and step" };
+      }
+      return listPaidAttempts(req.params.id);
+    },
+  );
+
   app.post<{ Params: { id: string } }>(
     "/projects/:id/pipeline/start",
     async (req, reply) => {
@@ -1155,6 +1173,16 @@ export async function registerProjectRoutes(app: FastifyInstance) {
       if (active) {
         reply.code(409);
         return { error: "Pipeline already active for this project", run: toRunDto(active) };
+      }
+
+      const video = (project.providerSelections as { video?: string } | null)?.video;
+      if (project.outputPipeline === "performance_video" && (video === "runway" || video === "openai")) {
+        try {
+          assertStartingImageProvider(project.providerSelections);
+        } catch (error) {
+          reply.code(400);
+          return { error: (error as Error).message };
+        }
       }
 
       const run = await prisma.pipelineRun.create({

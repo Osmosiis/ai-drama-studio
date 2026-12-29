@@ -3,6 +3,8 @@ import { assetRootAbsolutePath, serverEnv } from "../config/env.js";
 import { emitBudgetEvent } from "../budget/budget-events.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
+import { PaidAttemptBlockedError, runPaidAttempt } from "../budget/paid-attempts.js";
+import type { ImageGenerationResult } from "../providers/image-generation.js";
 import { buildSceneCacheKey, stableHash } from "../lib/cache-key.js";
 import { loadConfig } from "../lib/config.js";
 import { prisma } from "../lib/prisma.js";
@@ -397,7 +399,9 @@ export async function runMediaGenerationForProject(
         const previousAssetId = prev?.id ?? null;
 
         try {
-          const out = await providerResolution.provider.generate({
+          const out: ImageGenerationResult = await runPaidAttempt(
+            { projectId, scopeId: sc.id, capability: "image", provider: MEDIA_PROVIDER, model: MEDIA_MODEL, requestKey: cacheKey },
+            () => providerResolution.provider.generate({
             projectId,
             scene: sc,
             prompt: activePrompt,
@@ -424,7 +428,8 @@ export async function runMediaGenerationForProject(
               portraits: characterRefResolve.portraits,
             },
             referenceImageAbsolutePaths: referenceImagePaths,
-          });
+          }),
+          );
           const producedCacheKey =
             out.provider === MEDIA_PROVIDER && out.model === MEDIA_MODEL
               ? cacheKey
@@ -549,6 +554,19 @@ export async function runMediaGenerationForProject(
           success = true;
           break;
         } catch (err) {
+          if (err instanceof PaidAttemptBlockedError) {
+            await prisma.pipelineEvent.create({
+              data: {
+                projectId,
+                runId: options.runId ?? null,
+                stage: "media_generation",
+                level: "error",
+                message: err.message,
+                payload: { sceneId: sc.id },
+              },
+            });
+            break;
+          }
           const reason = err instanceof Error ? err.message : "generation failed";
           lastFailureClass =
             err instanceof ImageProviderError
