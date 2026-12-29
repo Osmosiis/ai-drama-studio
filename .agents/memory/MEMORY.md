@@ -2,3 +2,4 @@
 - [Speech provider boundaries](speech-provider-boundaries.md) — canonical voices are engine identities; cache and fallback routes must include every actual provider mapping.
 - [Language-model boundary](language-model-boundary.md) — engine stages own prompts/schemas; adapters own transport, parsing, auth, and normalized provider failures.
 - [Video provider boundary](video-provider-boundary.md) — use discriminated pending/completed async outcomes, request-aware capability checks, and one canonical route fingerprint for fallback and cache.
+- [Provider readiness and safety](provider-readiness.md) — offline tests, database baselining, paid-call traps mocks miss
