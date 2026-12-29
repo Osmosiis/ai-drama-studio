@@ -48,7 +48,7 @@ import { runRepairForProject } from "../repair/run-repair.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
 import { assetRootAbsolutePath } from "../config/env.js";
-import { getProviderCapabilities } from "../providers/provider-capabilities.js";
+import { getPaidGenerationStatus, getProviderCapabilities } from "../providers/provider-capabilities.js";
 
 function toRunDto(run: PipelineRun) {
   const dto = {
@@ -142,6 +142,7 @@ async function computeBudgetSnapshot(
 export async function registerProjectRoutes(app: FastifyInstance) {
   app.get("/providers/capabilities", async () => ({
     providers: getProviderCapabilities(),
+    paidGeneration: getPaidGenerationStatus(),
   }));
 
   app.post<{ Body: CreateProjectBody }>("/projects", async (req, reply) => {

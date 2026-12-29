@@ -175,6 +175,21 @@ export class RunwayVideoGenerationAdapter implements VideoGenerationProvider {
 
   async generate(request: VideoGenerationRequest): Promise<VideoGenerationOutcome> {
     this.validateConfiguration();
+    try {
+      return await this.submitAndCollect(request);
+    } catch (cause) {
+      const error = normalizeVideoProviderError(cause, "runway");
+      // A retry submits a new billable task. Only a rate-limit rejection is known not to have created one.
+      if (error.code === "rate_limit") throw error;
+      throw new VideoProviderError(error.message, error.code, {
+        provider: "runway",
+        providerCode: error.providerCode,
+        retryable: false,
+      });
+    }
+  }
+
+  private async submitAndCollect(request: VideoGenerationRequest): Promise<VideoGenerationOutcome> {
     const checked = validateVideoRequestCapabilities(this, request);
     const duration = Math.round(checked.request.targetDurationSec ?? 5);
     if (duration < 2 || duration > 10) {
@@ -203,7 +218,6 @@ export class RunwayVideoGenerationAdapter implements VideoGenerationProvider {
     };
     if (useImage) {
       body.promptImage = await this.imageDataUri(image!);
-      body.position = "first";
     }
     const started = (await (
       await this.request(useImage ? "/v1/image_to_video" : "/v1/text_to_video", {

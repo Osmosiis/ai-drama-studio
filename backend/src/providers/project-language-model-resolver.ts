@@ -6,6 +6,7 @@ import {
 import {
   LanguageModelError,
   normalizeLanguageModelError,
+  type LanguageModelGenerationDescriptor,
   type LanguageModelPurpose,
   type LanguageModelProvider,
 } from "./language-model.js";
@@ -56,4 +57,21 @@ export function projectLanguageModelResolver(providerSelections: unknown): Langu
     const resolution = resolveLanguageModelProvider(purpose, { providerName: selected });
     return resolution ? { ...resolution, provider: lockProviderSelection(resolution.provider) } : null;
   };
+}
+
+/** Output that fails a stage's own domain checks must not be replaced by heuristic text. */
+export function assertSelectedLanguageModelUsed(
+  providerSelections: unknown,
+  purpose: LanguageModelPurpose,
+  generation: LanguageModelGenerationDescriptor | undefined,
+): void {
+  const selections = selectionsFromJson(providerSelections);
+  const selected = purpose === "scene_planning" ? selections?.scenePlanning : selections?.planning;
+  if (!selected || selected === "heuristic" || generation?.provider === selected) return;
+  const failure = generation?.provenance.failure as { message?: string } | null | undefined;
+  throw new LanguageModelError(
+    `Selected provider ${selected} did not produce usable output: ${failure?.message ?? "no result"}`,
+    "non_retryable_generation_failure",
+    { retryable: false, provider: selected },
+  );
 }

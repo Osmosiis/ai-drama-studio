@@ -117,7 +117,7 @@ export async function runPerformanceGenerationForProject(
   options: RunPerformanceGenerationOptions = {},
 ): Promise<RunPerformanceGenerationResult> {
   const cfg = loadConfig();
-  const maxRetries = Math.max(1, options.maxRetries ?? cfg.pipeline.maxSceneRetries);
+  const maxRetries = Math.max(1, options.maxRetries ?? serverEnv.PIPELINE_MAX_SCENE_RETRIES ?? cfg.pipeline.maxSceneRetries);
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = options.budgetPolicy ?? getBudgetPolicy();
   const isProduction = options.isProductionOverride ?? serverEnv.NODE_ENV === "production";
@@ -542,6 +542,7 @@ export async function runPerformanceGenerationForProject(
                 sceneId: sc.id,
                 failureReason: reason,
                 failureCode: code,
+                modelIdentity: providerResolution.identity.model,
                 cacheKey: routingCacheKey,
                 routingCacheKey,
                 routeFingerprint: providerResolution.routeFingerprint,

@@ -69,18 +69,54 @@ function toJsonSchema(schema: unknown): JsonSchema {
       };
     }
     case "ZodRecord":
-      return { type: "object", additionalProperties: toJsonSchema(def.valueType) };
+      // Claude cannot fill arbitrary keys, so maps travel as key/value pairs.
+      return {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { key: { type: "string" }, value: { type: "string" } },
+          required: ["key", "value"],
+          additionalProperties: false,
+        },
+      };
     case "ZodUnion":
       return { anyOf: (def.options ?? []).map(toJsonSchema) };
     case "ZodAny":
     case "ZodUnknown":
-      return {};
+      return { type: "string" };
     default:
       throw new LanguageModelError(
         `Anthropic structured output does not support schema type "${def?.typeName ?? "unknown"}"`,
         "configuration_error",
         { provider: "anthropic", retryable: false },
       );
+  }
+}
+
+/** Reverses the key/value encoding used for maps before Zod validation. */
+function decodeMaps(value: unknown, schema: unknown): unknown {
+  const def = (schema as ZodInternals)?._def;
+  if (value === null || value === undefined || !def) return value;
+  switch (def.typeName) {
+    case "ZodOptional":
+    case "ZodNullable":
+    case "ZodDefault":
+    case "ZodCatch":
+      return decodeMaps(value, def.innerType ?? def.type);
+    case "ZodRecord":
+      return Array.isArray(value)
+        ? Object.fromEntries(value.map((e) => [String((e as { key: unknown }).key), (e as { value: unknown }).value]))
+        : value;
+    case "ZodArray":
+      return Array.isArray(value) ? value.map((item) => decodeMaps(item, def.type ?? def.element)) : value;
+    case "ZodObject": {
+      const shape = def.shape?.() ?? {};
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, shape[k] ? decodeMaps(v, shape[k]) : v]),
+      );
+    }
+    default:
+      return value;
   }
 }
 
@@ -151,10 +187,12 @@ export class AnthropicLanguageModelAdapter implements LanguageModelProvider {
         },
         body: JSON.stringify({
           model: request.model ?? this.metadata.identity.model,
-          max_tokens: request.maxOutputTokens ?? 4096,
+          // Sonnet 5.6 always thinks, and thinking counts toward this ceiling.
+          max_tokens: request.maxOutputTokens ?? 8192,
           system: request.system,
           messages: [{ role: "user", content: request.user }],
           output_config: {
+            effort: "low",
             format: {
               type: "json_schema",
               schema,
@@ -178,7 +216,15 @@ export class AnthropicLanguageModelAdapter implements LanguageModelProvider {
       content?: Array<{ type?: string; text?: string }>;
       usage?: { input_tokens?: number; output_tokens?: number };
       model?: string;
+      stop_reason?: string;
     };
+    if (data.stop_reason && data.stop_reason !== "end_turn") {
+      throw new LanguageModelError(`Claude did not finish structured output (${data.stop_reason})`, "malformed_output", {
+        provider: "anthropic",
+        providerCode: data.stop_reason,
+        retryable: false,
+      });
+    }
     const raw = data.content?.find((block) => block.type === "text")?.text;
     if (!raw) {
       throw new LanguageModelError("Claude returned empty structured output", "malformed_output", {
@@ -197,7 +243,7 @@ export class AnthropicLanguageModelAdapter implements LanguageModelProvider {
         cause,
       });
     }
-    const validated = request.schema.safeParse(parsed);
+    const validated = request.schema.safeParse(decodeMaps(parsed, request.schema));
     if (!validated.success) {
       throw new LanguageModelError("Claude structured output failed schema validation", "schema_validation_failure", {
         provider: "anthropic",
@@ -217,7 +263,7 @@ export class AnthropicLanguageModelAdapter implements LanguageModelProvider {
               : undefined,
         }
       : undefined;
-    const parameters = { maxOutputTokens: request.maxOutputTokens ?? 4096, structuredOutput: true };
+    const parameters = { maxOutputTokens: request.maxOutputTokens ?? 8192, structuredOutput: true };
     const provenance = {
       capability: LANGUAGE_MODEL_CAPABILITY,
       purpose: request.purpose,

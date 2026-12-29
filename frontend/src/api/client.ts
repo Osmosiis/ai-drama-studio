@@ -1,5 +1,6 @@
 /** Default matches API default port (see backend/ and root .env.example). */
-const base = () => import.meta.env.VITE_API_URL ?? "http://localhost:3003";
+// In development the Vite server proxies /api, so the browser never needs to reach localhost.
+const base = () => import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "/api" : "http://localhost:3003");
 export const apiBaseUrl = () => base();
 
 export class ApiError extends Error {

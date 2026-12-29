@@ -138,7 +138,7 @@ export class ElevenLabsSpeechGenerationAdapter implements SpeechGenerationProvid
         body: JSON.stringify({
           text,
           model_id: this.model,
-          ...(request.targetLanguage && request.targetLanguage !== "auto"
+          ...(request.targetLanguage && request.targetLanguage !== "auto" && !this.model.includes("multilingual_v2")
             ? { language_code: request.targetLanguage.slice(0, 2).toLowerCase() }
             : {}),
         }),

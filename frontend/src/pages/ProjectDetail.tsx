@@ -346,7 +346,7 @@ export function ProjectDetail() {
       autoPartsEnabled: p.project.autoPartsEnabled,
       outputPipeline: p.project.outputPipeline,
       performanceProfile: p.project.performanceProfile ?? null,
-      providerSelections: p.project.providerSelections ?? {},
+      providerSelections: p.project.providerSelections ?? undefined,
     });
     setPerformanceProfileText(
       JSON.stringify(p.project.performanceProfile ?? {}, null, 2),

@@ -132,7 +132,7 @@ export async function runMediaGenerationForProject(
   options: MediaRunOptions = {},
 ): Promise<RunMediaGenerationResult> {
   const cfg = loadConfig();
-  const maxRetries = Math.max(1, cfg.pipeline.maxSceneRetries);
+  const maxRetries = Math.max(1, serverEnv.PIPELINE_MAX_SCENE_RETRIES ?? cfg.pipeline.maxSceneRetries);
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = getBudgetPolicy();
 

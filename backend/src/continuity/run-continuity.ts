@@ -2,6 +2,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { buildContinuityBestEffort } from "./llm-continuity.js";
 import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
+import {
+  assertSelectedLanguageModelUsed,
+  projectLanguageModelResolver,
+} from "../providers/project-language-model-resolver.js";
 
 export type RunContinuityResult = {
   characterCount: number;
@@ -31,7 +35,9 @@ export async function runContinuityForProject(
   const { result, source } = await buildContinuityBestEffort(
     project,
     project.blueprint,
+    projectLanguageModelResolver(project.providerSelections),
   );
+  assertSelectedLanguageModelUsed(project.providerSelections, "continuity", result.generation);
 
   const out = await prisma.$transaction(async (tx) => {
     await tx.episode.updateMany({

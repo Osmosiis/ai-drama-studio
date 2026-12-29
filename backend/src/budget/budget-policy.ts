@@ -24,6 +24,10 @@ export const DEFAULT_PROVIDER_COST_USD: Record<string, number> = {
   "dall-e-3": 0.08,
   "gpt-image-1": 0.06,
   "sora-2": 0.5,
+  /** 8s clip at 12 credits/s, $0.01/credit (Runway list price, Dec 2026). Estimate only. */
+  "gen4.5": 0.96,
+  /** ~300 characters at $0.08 per 1K (ElevenLabs list price, Dec 2026). Estimate only. */
+  eleven_multilingual_v2: 0.024,
   "openai-video-unknown": 0.5,
   "heuristic-audio-json-v1": 0.002,
   "heuristic-vtt-v1": 0.0008,

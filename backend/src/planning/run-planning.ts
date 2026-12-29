@@ -3,7 +3,10 @@ import { resolveDurationProfile } from "./duration-profile.js";
 import { buildPlanBestEffort } from "./llm-plan.js";
 import { validateIntakeStory } from "./normalize-story.js";
 import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
-import { projectLanguageModelResolver } from "../providers/project-language-model-resolver.js";
+import {
+  assertSelectedLanguageModelUsed,
+  projectLanguageModelResolver,
+} from "../providers/project-language-model-resolver.js";
 
 export type RunPlanningResult = {
   blueprintId: string;
@@ -26,6 +29,7 @@ export async function runPlanningForProject(projectId: string): Promise<RunPlann
     profile,
     projectLanguageModelResolver(project.providerSelections),
   );
+  assertSelectedLanguageModelUsed(project.providerSelections, "planning", plan.generation);
 
   const result = await prisma.$transaction(async (tx) => {
     const existingEpisodes = await tx.episode.findMany({

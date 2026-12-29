@@ -107,6 +107,10 @@ const EnvSchema = z
       (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
       z.string().default("eleven_multilingual_v2"),
     ),
+    PIPELINE_MAX_SCENE_RETRIES: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : Number(v)),
+      z.number().int().min(1).max(10).optional(),
+    ),
     PAID_PROVIDER_GENERATION_ENABLED: z.preprocess(
       (v) => v === true || (typeof v === "string" && strip(v).toLowerCase() === "true"),
       z.boolean(),
@@ -258,6 +262,7 @@ function parseEnv() {
     ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
     ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID,
     ELEVENLABS_MODEL: process.env.ELEVENLABS_MODEL,
+    PIPELINE_MAX_SCENE_RETRIES: process.env.PIPELINE_MAX_SCENE_RETRIES,
     PAID_PROVIDER_GENERATION_ENABLED: process.env.PAID_PROVIDER_GENERATION_ENABLED,
     OPENAI_IMAGE_MODEL: process.env.OPENAI_IMAGE_MODEL,
     SCENE_IMAGE_MODE: process.env.SCENE_IMAGE_MODE,
@@ -289,9 +294,9 @@ export const serverEnv = {
   effectiveCoreMediaMode: (_parsed.CORE_MEDIA_MODE ?? _parsed.SCENE_IMAGE_MODE) as "strict" | "fallback",
 };
 
-/** Paid provider calls require explicit authorization outside automated tests. */
+/** Paid provider calls require explicit authorization. There is no implicit test bypass. */
 export function isPaidProviderGenerationEnabled(): boolean {
-  return serverEnv.PAID_PROVIDER_GENERATION_ENABLED || serverEnv.NODE_ENV === "test";
+  return serverEnv.PAID_PROVIDER_GENERATION_ENABLED;
 }
 
 export function listenHost(): string {

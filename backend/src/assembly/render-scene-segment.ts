@@ -137,7 +137,7 @@ export async function renderSceneSegment(input: {
   const baseScale = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920";
   const perf = input.plan.visualSource === "performance_video";
   const videoFilter = perf
-    ? `${baseScale},${subtitleFilter}${tail}`
+    ? `${baseScale},tpad=stop_mode=clone:stop_duration=${durationSec},${subtitleFilter}${tail}`
     : `${baseScale},${motionFilter(input.plan.cameraMove, fps, durationSec)},${subtitleFilter}${tail}`;
 
   const args = perf

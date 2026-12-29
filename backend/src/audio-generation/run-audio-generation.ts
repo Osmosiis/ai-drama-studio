@@ -1,6 +1,6 @@
 import type { Asset, Scene } from "@prisma/client";
 import { voiceProfileMapForMetadata, resolveVoiceProfiles } from "../audio-performance/voice-profile-resolver.js";
-import { assetRootAbsolutePath } from "../config/env.js";
+import { assetRootAbsolutePath, serverEnv } from "../config/env.js";
 import { CoreMediaError, CoreMediaFailureCode } from "../core-media/core-media-errors.js";
 import { emitBudgetEvent } from "../budget/budget-events.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
@@ -135,7 +135,7 @@ export async function runAudioGenerationForProject(
   options: AudioRunOptions = {},
 ): Promise<RunAudioGenerationResult> {
   const cfg = loadConfig();
-  const maxRetries = Math.max(1, cfg.pipeline.maxSceneRetries);
+  const maxRetries = Math.max(1, serverEnv.PIPELINE_MAX_SCENE_RETRIES ?? cfg.pipeline.maxSceneRetries);
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = getBudgetPolicy();
   const project = await prisma.project.findUnique({

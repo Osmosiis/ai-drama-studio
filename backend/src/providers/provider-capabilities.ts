@@ -11,6 +11,17 @@ export type ProviderCapabilityStatus = {
   note?: string;
 };
 
+export function getPaidGenerationStatus() {
+  return {
+    enabled: serverEnv.PAID_PROVIDER_GENERATION_ENABLED,
+    envVar: "PAID_PROVIDER_GENERATION_ENABLED",
+    howToEnable:
+      "Set PAID_PROVIDER_GENERATION_ENABLED=true in Replit Secrets, then restart the app. Remove it or set false and restart to block paid calls again.",
+    spendLimit:
+      "No enforced dollar limit exists in this app. Budget figures are estimates; set hard limits in each provider's account.",
+  };
+}
+
 export function getProviderCapabilities(): ProviderCapabilityStatus[] {
   const paidCallsEnabled = serverEnv.PAID_PROVIDER_GENERATION_ENABLED;
   const paidNote = paidCallsEnabled
@@ -20,7 +31,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
     {
       id: "openai",
       label: "OpenAI",
-      configured: Boolean(paidCallsEnabled && serverEnv.OPENAI_API_KEY?.trim()),
+      configured: Boolean(serverEnv.OPENAI_API_KEY?.trim()),
       capabilities: ["planning", "scenePlanning", "image", "video"],
       missingSecrets: serverEnv.OPENAI_API_KEY?.trim() ? [] : ["OPENAI_API_KEY"],
       note: paidNote,
@@ -28,7 +39,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
     {
       id: "anthropic",
       label: "Claude",
-      configured: Boolean(paidCallsEnabled && serverEnv.ANTHROPIC_API_KEY?.trim()),
+      configured: Boolean(serverEnv.ANTHROPIC_API_KEY?.trim()),
       capabilities: ["planning", "scenePlanning"],
       missingSecrets: serverEnv.ANTHROPIC_API_KEY?.trim() ? [] : ["ANTHROPIC_API_KEY"],
       note: paidNote,
@@ -36,7 +47,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
     {
       id: "runway",
       label: "Runway",
-      configured: Boolean(paidCallsEnabled && serverEnv.RUNWAY_API_KEY?.trim()),
+      configured: Boolean(serverEnv.RUNWAY_API_KEY?.trim()),
       capabilities: ["video"],
       missingSecrets: serverEnv.RUNWAY_API_KEY?.trim() ? [] : ["RUNWAY_API_KEY"],
       note: paidNote,
@@ -45,7 +56,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
       id: "elevenlabs",
       label: "ElevenLabs",
       configured: Boolean(
-        paidCallsEnabled && serverEnv.ELEVENLABS_API_KEY?.trim() && serverEnv.ELEVENLABS_VOICE_ID?.trim(),
+        serverEnv.ELEVENLABS_API_KEY?.trim() && serverEnv.ELEVENLABS_VOICE_ID?.trim(),
       ),
       capabilities: ["narration"],
       missingSecrets: [

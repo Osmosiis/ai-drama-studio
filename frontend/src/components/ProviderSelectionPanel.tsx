@@ -29,16 +29,19 @@ export function ProviderSelectionPanel({
 }) {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [paid, setPaid] = useState<{ enabled: boolean; howToEnable: string; spendLimit: string } | null>(null);
   const missingSetup = providers
     .filter((provider) => provider.missingSecrets.length > 0)
     .map((provider) => `${provider.label}: ${provider.missingSecrets.join(", ")}`);
-  const paidStatus = providers.find((provider) => provider.id === "openai")?.note;
 
   useEffect(() => {
     let active = true;
-    apiGet<{ providers: ProviderStatus[] }>("/providers/capabilities")
+    apiGet<{ providers: ProviderStatus[]; paidGeneration: NonNullable<typeof paid> }>("/providers/capabilities")
       .then((result) => {
-        if (active) setProviders(result.providers);
+        if (active) {
+          setProviders(result.providers);
+          setPaid(result.paidGeneration);
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiError ? err.bodyText : "Provider status is unavailable");
@@ -55,6 +58,12 @@ export function ProviderSelectionPanel({
         Choose a provider for each stage. Credentials stay on the server in Replit Secrets; this page only shows whether they are configured.
       </p>
       {error && <div className="error-banner">{error}</div>}
+      {paid && (
+        <div className={paid.enabled ? "muted" : "error-banner"} role="status">
+          <strong>Paid generation is {paid.enabled ? "ENABLED" : "DISABLED"}.</strong>{" "}
+          {paid.enabled ? "Provider calls can now incur charges." : paid.howToEnable} {paid.spendLimit}
+        </div>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
         {fields.map((field) => {
           const available = providers.filter((provider) => provider.capabilities.includes(field.id));
@@ -90,11 +99,6 @@ export function ProviderSelectionPanel({
       {!!missingSetup.length && (
         <p className="muted" style={{ fontSize: "0.82rem", marginBottom: "0.35rem" }}>
           Missing provider credentials: {missingSetup.join(" · ")}. Add secret values in Replit Secrets.
-        </p>
-      )}
-      {paidStatus && (
-        <p className="muted" style={{ fontSize: "0.82rem", marginBottom: "0.35rem" }}>
-          {paidStatus}
         </p>
       )}
       <p className="muted" style={{ marginBottom: 0 }}>
