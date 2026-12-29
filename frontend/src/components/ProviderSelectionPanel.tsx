@@ -29,6 +29,10 @@ export function ProviderSelectionPanel({
 }) {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const missingSetup = providers
+    .filter((provider) => provider.missingSecrets.length > 0)
+    .map((provider) => `${provider.label}: ${provider.missingSecrets.join(", ")}`);
+  const paidStatus = providers.find((provider) => provider.id === "openai")?.note;
 
   useEffect(() => {
     let active = true;
@@ -51,7 +55,7 @@ export function ProviderSelectionPanel({
         Choose a provider for each stage. Credentials stay on the server in Replit Secrets; this page only shows whether they are configured.
       </p>
       {error && <div className="error-banner">{error}</div>}
-      <div className="grid2">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
         {fields.map((field) => {
           const available = providers.filter((provider) => provider.capabilities.includes(field.id));
           const selected = value[field.id] ?? "";
@@ -79,18 +83,20 @@ export function ProviderSelectionPanel({
                 const provider = available.find((item) => item.id === selected);
                 return provider?.note ? <small className="muted">{provider.note}</small> : null;
               })()}
-              {available.some((provider) => !provider.configured) && (
-                <small className="muted">
-                  {available
-                    .filter((provider) => !provider.configured)
-                    .map((provider) => `${provider.label}: add ${provider.missingSecrets.join(", ")} in Replit Secrets`)
-                    .join("; ")}
-                </small>
-              )}
             </div>
           );
         })}
       </div>
+      {!!missingSetup.length && (
+        <p className="muted" style={{ fontSize: "0.82rem", marginBottom: "0.35rem" }}>
+          Missing provider credentials: {missingSetup.join(" · ")}. Add secret values in Replit Secrets.
+        </p>
+      )}
+      {paidStatus && (
+        <p className="muted" style={{ fontSize: "0.82rem", marginBottom: "0.35rem" }}>
+          {paidStatus}
+        </p>
+      )}
       <p className="muted" style={{ marginBottom: 0 }}>
         Heuristic image output is a local placeholder, not spoken audio or moving video. Narration is assembled as separate audio; no lip-sync is performed. Selected providers do not silently fall back.
       </p>

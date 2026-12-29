@@ -13,7 +13,6 @@ export type ProviderCapabilityStatus = {
 
 export function getProviderCapabilities(): ProviderCapabilityStatus[] {
   const paidCallsEnabled = serverEnv.PAID_PROVIDER_GENERATION_ENABLED;
-  const requirePaidAuthorization = paidCallsEnabled ? [] : ["PAID_PROVIDER_GENERATION_ENABLED"];
   const paidNote = paidCallsEnabled
     ? "Paid provider calls are enabled for this environment."
     : "Paid calls are blocked until a concrete test and spend limit are authorized.";
@@ -23,10 +22,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
       label: "OpenAI",
       configured: Boolean(paidCallsEnabled && serverEnv.OPENAI_API_KEY?.trim()),
       capabilities: ["planning", "scenePlanning", "image", "video"],
-      missingSecrets: [
-        ...(!serverEnv.OPENAI_API_KEY?.trim() ? ["OPENAI_API_KEY"] : []),
-        ...requirePaidAuthorization,
-      ],
+      missingSecrets: serverEnv.OPENAI_API_KEY?.trim() ? [] : ["OPENAI_API_KEY"],
       note: paidNote,
     },
     {
@@ -34,10 +30,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
       label: "Claude",
       configured: Boolean(paidCallsEnabled && serverEnv.ANTHROPIC_API_KEY?.trim()),
       capabilities: ["planning", "scenePlanning"],
-      missingSecrets: [
-        ...(!serverEnv.ANTHROPIC_API_KEY?.trim() ? ["ANTHROPIC_API_KEY"] : []),
-        ...requirePaidAuthorization,
-      ],
+      missingSecrets: serverEnv.ANTHROPIC_API_KEY?.trim() ? [] : ["ANTHROPIC_API_KEY"],
       note: paidNote,
     },
     {
@@ -45,10 +38,7 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
       label: "Runway",
       configured: Boolean(paidCallsEnabled && serverEnv.RUNWAY_API_KEY?.trim()),
       capabilities: ["video"],
-      missingSecrets: [
-        ...(!serverEnv.RUNWAY_API_KEY?.trim() ? ["RUNWAY_API_KEY"] : []),
-        ...requirePaidAuthorization,
-      ],
+      missingSecrets: serverEnv.RUNWAY_API_KEY?.trim() ? [] : ["RUNWAY_API_KEY"],
       note: paidNote,
     },
     {
@@ -61,7 +51,6 @@ export function getProviderCapabilities(): ProviderCapabilityStatus[] {
       missingSecrets: [
         ...(!serverEnv.ELEVENLABS_API_KEY?.trim() ? ["ELEVENLABS_API_KEY"] : []),
         ...(!serverEnv.ELEVENLABS_VOICE_ID?.trim() ? ["ELEVENLABS_VOICE_ID"] : []),
-        ...requirePaidAuthorization,
       ],
       note: paidNote,
     },
