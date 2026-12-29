@@ -94,9 +94,16 @@ export function buildPerformanceScenePlan(input: {
     `Dialogue performance: ${dialogueLines.map((d) => `${d.speaker}: ${d.line}`).join(" / ")}`,
   ].join("\n");
 
+  // Match the clip to the scene's planned narration, within Runway's 2-10 second range.
+  const audio = asObj(input.scene.audioPlan);
+  const spoken = String(audio?.spokenScript ?? audio?.narration ?? "");
+  const spokenSec = spoken.split(/\s+/).filter(Boolean).length / 2.5;
+  const estimated = Math.max(Number(audio?.estimatedDurationSec) || 0, spokenSec);
+  const targetDurationSec = estimated > 0 ? Math.min(10, Math.max(2, Math.round(estimated))) : 8;
+
   return {
     clipSpecVersion: CLIP_SPEC_VERSION,
-    targetDurationSec: 8,
+    targetDurationSec,
     castInScene,
     actionBeats,
     cameraBeat,

@@ -21,6 +21,13 @@ export type RunRepairResult = {
   remainingFailures: number;
 };
 
+/** Regenerating a paid clip is a billable call, so only an explicit manual repair may do it. */
+async function usesPaidVideo(projectId: string): Promise<boolean> {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  const video = (project?.providerSelections as { video?: unknown } | null | undefined)?.video;
+  return video === "runway" || video === "openai";
+}
+
 export async function runRepairForProject(
   projectId: string,
   trigger: "auto" | "manual",
@@ -61,6 +68,7 @@ export async function runRepairForProject(
       }
     }
     if (stage === "performance_generation") {
+      if (trigger !== "manual" && (await usesPaidVideo(projectId))) return 1;
       const res = await runPerformanceGenerationForProject(projectId, {
         onlyFailedScenes: true,
         runId,

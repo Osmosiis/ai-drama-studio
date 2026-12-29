@@ -49,7 +49,7 @@ export async function tryLlmPlan(
   const totalParts = profile.totalParts;
   const scenesPerPart = profile.scenesPerPart;
 
-  const system = `You are a story producer for vertical short-form drama (TikTok-style). Output ONLY valid JSON matching the schema described. Be concise; hooks must be punchy.`;
+  const system = `You are a story producer for vertical short-form drama (TikTok-style). Output ONLY valid JSON matching the schema described. Be concise; hooks must be punchy and at most 8 words.`;
 
   const user = JSON.stringify({
     task: "Plan episodes and scenes",

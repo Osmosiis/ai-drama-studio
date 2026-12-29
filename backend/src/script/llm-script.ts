@@ -56,13 +56,19 @@ export async function tryLlmScript(
       beatType: sc.beatType,
       sceneSummary: sc.sceneSummary,
       durationTargetSec: ep.durationTargetSec,
+      sceneDurationSec: Math.round((ep.durationTargetSec ?? 30) / ep.scenes.length),
+      // About 2.2 spoken words per second. Scene 1 also speaks the opening hook.
+      maxNarrationWords: Math.max(
+        4,
+        Math.floor(((ep.durationTargetSec ?? 30) / ep.scenes.length) * (sc.sceneNumber === 1 ? 1.1 : 2.2)),
+      ),
     })),
   );
   const participants = characters.map((c) => c.name).slice(0, 3);
   const primaryLocation = locations[0]?.name ?? "primary setting";
 
   const system =
-    "You are a script engine for short-form vertical drama. Output ONLY valid JSON. Keep speech natural, emotionally direct, and mobile-friendly.";
+    "You are a script engine for short-form vertical drama. Output ONLY valid JSON. Keep speech natural, emotionally direct, and mobile-friendly. Each narration must fit its scene: stay within maxNarrationWords and set estimatedDurationSec close to sceneDurationSec.";
 
   const user = JSON.stringify({
     title: project.title,
