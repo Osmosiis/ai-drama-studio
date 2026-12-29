@@ -79,6 +79,38 @@ const EnvSchema = z
       (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
       z.string().min(1).optional(),
     ),
+    ANTHROPIC_API_KEY: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().min(1).optional(),
+    ),
+    ANTHROPIC_MODEL: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().default("claude-sonnet-5-6"),
+    ),
+    RUNWAY_API_KEY: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().min(1).optional(),
+    ),
+    RUNWAY_MODEL: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().default("gen4.5"),
+    ),
+    ELEVENLABS_API_KEY: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().min(1).optional(),
+    ),
+    ELEVENLABS_VOICE_ID: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().optional(),
+    ),
+    ELEVENLABS_MODEL: z.preprocess(
+      (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
+      z.string().default("eleven_multilingual_v2"),
+    ),
+    PAID_PROVIDER_GENERATION_ENABLED: z.preprocess(
+      (v) => v === true || (typeof v === "string" && strip(v).toLowerCase() === "true"),
+      z.boolean(),
+    ).default(false),
     OPENAI_IMAGE_MODEL: z.preprocess(
       (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v))),
       z.string().optional(),
@@ -153,7 +185,7 @@ const EnvSchema = z
     /** Phase 14 — performance video: `off` | `stub` | `openai` */
     PERFORMANCE_VIDEO_PROVIDER: z.preprocess(
       (v) => (v === undefined || v === null || v === "" ? undefined : strip(String(v)).toLowerCase()),
-      z.enum(["off", "stub", "openai"]).default("stub"),
+      z.enum(["off", "stub", "openai", "runway"]).default("stub"),
     ),
     /** `strict` — fail pipeline when provider cannot produce video; `report` — log-only for diagnostics experiments */
     PERFORMANCE_VIDEO_MODE: z.preprocess(
@@ -219,6 +251,14 @@ function parseEnv() {
     BUDGET_POLICY_JSON: process.env.BUDGET_POLICY_JSON,
     SCENE_IMAGE_PROVIDER: process.env.SCENE_IMAGE_PROVIDER,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
+    RUNWAY_API_KEY: process.env.RUNWAY_API_KEY,
+    RUNWAY_MODEL: process.env.RUNWAY_MODEL,
+    ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
+    ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID,
+    ELEVENLABS_MODEL: process.env.ELEVENLABS_MODEL,
+    PAID_PROVIDER_GENERATION_ENABLED: process.env.PAID_PROVIDER_GENERATION_ENABLED,
     OPENAI_IMAGE_MODEL: process.env.OPENAI_IMAGE_MODEL,
     SCENE_IMAGE_MODE: process.env.SCENE_IMAGE_MODE,
     CORE_MEDIA_MODE: process.env.CORE_MEDIA_MODE,
@@ -248,6 +288,11 @@ export const serverEnv = {
   /** When CORE_MEDIA_MODE is unset, inherit SCENE_IMAGE_MODE for a single policy knob. */
   effectiveCoreMediaMode: (_parsed.CORE_MEDIA_MODE ?? _parsed.SCENE_IMAGE_MODE) as "strict" | "fallback",
 };
+
+/** Paid provider calls require explicit authorization outside automated tests. */
+export function isPaidProviderGenerationEnabled(): boolean {
+  return serverEnv.PAID_PROVIDER_GENERATION_ENABLED || serverEnv.NODE_ENV === "test";
+}
 
 export function listenHost(): string {
   return serverEnv.API_HOST;

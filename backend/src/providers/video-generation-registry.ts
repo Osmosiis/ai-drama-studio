@@ -1,6 +1,7 @@
 import { stableHash } from "../lib/cache-key.js";
 import { serverEnv } from "../config/env.js";
 import { OpenAiVideoGenerationAdapter } from "../performance-video/openai-video-generation-adapter.js";
+import { RunwayVideoGenerationAdapter } from "../performance-video/runway-video-generation-adapter.js";
 import {
   VIDEO_GENERATION_CAPABILITY,
   VideoProviderError,
@@ -186,6 +187,7 @@ class FallbackVideoGenerationProvider implements VideoGenerationProvider {
 
 const builtInFactories = new Map<string, VideoGenerationProviderFactory>([
   ["openai", ({ model }) => new OpenAiVideoGenerationAdapter({ model })],
+  ["runway", ({ model }) => new RunwayVideoGenerationAdapter({ model })],
   ["off", () => new CompatibilityUnavailableProvider("off")],
   ["stub", () => new CompatibilityUnavailableProvider("stub")],
 ]);

@@ -1,4 +1,6 @@
 import { stableHash } from "../lib/cache-key.js";
+import { serverEnv } from "../config/env.js";
+import { AnthropicLanguageModelAdapter } from "./anthropic-language-model-adapter.js";
 import { OpenAiLanguageModelAdapter } from "./openai-language-model-adapter.js";
 import {
   LanguageModelError,
@@ -26,6 +28,12 @@ export function registerLanguageModelProvider(name: string, factory: LanguageMod
 }
 
 function modelForPurpose(purpose: LanguageModelPurpose, providerName: string): string | undefined {
+  if (providerName === "anthropic") {
+    return (
+      process.env[`ANTHROPIC_${purpose.toUpperCase()}_MODEL`]?.trim() ||
+      serverEnv.ANTHROPIC_MODEL
+    );
+  }
   const genericPurpose =
     process.env[`LANGUAGE_MODEL_${purpose.toUpperCase()}_MODEL`]?.trim() ||
     process.env[`LANGUAGE_MODEL_MODEL_${purpose.toUpperCase()}`]?.trim();
@@ -108,20 +116,40 @@ export type LanguageModelResolver = (purpose: LanguageModelPurpose) => LanguageM
 export function resolveLanguageModelProvider(
   purpose: LanguageModelPurpose,
   overrides: {
+    providerName?: string;
     apiKey?: string;
     providerFactory?: (model: string, apiKey: string) => LanguageModelProvider;
     fallbackFactory?: (model: string | undefined, apiKey: string) => LanguageModelProvider;
   } = {},
 ): LanguageModelResolution | null {
-  const configuredProvider = process.env.LANGUAGE_MODEL_PROVIDER?.trim().toLowerCase() || "auto";
+  const configuredProvider =
+    overrides.providerName?.trim().toLowerCase() ||
+    process.env.LANGUAGE_MODEL_PROVIDER?.trim().toLowerCase() ||
+    "auto";
   const providerName = configuredProvider === "auto" ? "openai" : configuredProvider;
   const model = modelForPurpose(purpose, providerName);
-  const apiKey = (overrides.apiKey ?? process.env.OPENAI_API_KEY)?.trim();
+  if (providerName === "heuristic" || providerName === "off") return null;
+  const configuredApiKey =
+    overrides.apiKey ??
+    (providerName === "anthropic"
+      ? serverEnv.ANTHROPIC_API_KEY
+      : providerName === "openai"
+        ? serverEnv.OPENAI_API_KEY
+        : undefined);
+  const apiKey = configuredApiKey?.trim();
   let primary: LanguageModelProvider;
   if (overrides.providerFactory) {
     primary = overrides.providerFactory(model ?? "", apiKey ?? "");
   } else if (providerName === "openai") {
-    if (!apiKey) return null;
+    if (!apiKey) {
+      if (overrides.providerName) {
+        throw new LanguageModelError("OPENAI_API_KEY is required for the selected OpenAI provider", "configuration_error", {
+          provider: "openai",
+          retryable: false,
+        });
+      }
+      return null;
+    }
     if (!model) {
       throw new LanguageModelError(
         "OpenAI language-model model is not configured",
@@ -130,6 +158,17 @@ export function resolveLanguageModelProvider(
       );
     }
     primary = new OpenAiLanguageModelAdapter({ model, apiKey });
+  } else if (providerName === "anthropic") {
+    if (!apiKey) {
+      if (overrides.providerName) {
+        throw new LanguageModelError("ANTHROPIC_API_KEY is required for the selected Claude provider", "configuration_error", {
+          provider: "anthropic",
+          retryable: false,
+        });
+      }
+      return null;
+    }
+    primary = new AnthropicLanguageModelAdapter({ model, apiKey });
   } else {
     const factory = providerFactories.get(providerName);
     if (!factory) {

@@ -2,6 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import { buildScenePlanningBestEffort } from "./llm-scene-planning.js";
 import { validateScenePlanningOrThrow } from "./validate-scene-planning.js";
 import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
+import { projectLanguageModelResolver } from "../providers/project-language-model-resolver.js";
 
 export type RunScenePlanningResult = {
   sceneCount: number;
@@ -36,6 +37,7 @@ export async function runScenePlanningForProject(
     project.characters,
     project.locations,
     project.seriesState,
+    projectLanguageModelResolver(project.providerSelections),
   );
   validateScenePlanningOrThrow(project.episodes, result.scenePatches);
 

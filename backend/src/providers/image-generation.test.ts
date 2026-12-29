@@ -137,7 +137,7 @@ test("OpenAI adapter exposes generic metadata and normalizes configuration error
   const adapter = new OpenAiImageGenerationAdapter({
     route: "generations",
     effectiveModel: "test-model",
-  });
+  }, { apiKey: () => "" });
   assert.equal(adapter.metadata.identity.capability, "image_generation");
   assert.equal(adapter.metadata.identity.provider, "openai");
   assert.equal(adapter.metadata.identity.model, "test-model");

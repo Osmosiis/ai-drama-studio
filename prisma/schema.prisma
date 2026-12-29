@@ -139,6 +139,7 @@ model Project {
   autoPartsEnabled   Boolean       @default(false)
   outputPipeline     OutputPipeline @default(illustrated_cinematic)
   performanceProfile Json?
+  providerSelections Json?
   status             ProjectStatus @default(draft)
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt

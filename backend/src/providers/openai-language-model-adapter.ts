@@ -1,4 +1,5 @@
 import { stableHash } from "../lib/cache-key.js";
+import { isPaidProviderGenerationEnabled } from "../config/env.js";
 import {
   LanguageModelError,
   LANGUAGE_MODEL_CAPABILITY,
@@ -36,6 +37,13 @@ export class OpenAiLanguageModelAdapter implements LanguageModelProvider {
   }
 
   validateConfiguration(): void {
+    if (!isPaidProviderGenerationEnabled()) {
+      throw new LanguageModelError(
+        "Paid provider calls are disabled until a concrete test and spend limit are authorized",
+        "configuration_error",
+        { provider: "openai", retryable: false },
+      );
+    }
     if (!this.config.apiKey?.trim()) {
       throw new LanguageModelError(
         "OPENAI_API_KEY is required for language-model generation",

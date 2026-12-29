@@ -7,6 +7,8 @@ import {
   type SpeechProviderMetadata,
 } from "./audio-generation.js";
 import { HeuristicSpeechGenerationAdapter } from "../audio-generation/adapters/heuristic-speech-generation-adapter.js";
+import { ElevenLabsSpeechGenerationAdapter } from "../audio-generation/adapters/elevenlabs-speech-generation-adapter.js";
+import { serverEnv } from "../config/env.js";
 import { buildLegacyAudioCacheKey, stableHash } from "../lib/cache-key.js";
 
 export type LegacyAudioCacheInput = Parameters<typeof buildLegacyAudioCacheKey>[0];
@@ -22,7 +24,10 @@ export type AudioProviderResolution = {
 };
 
 export type AudioGenerationRegistryOverrides = {
-  configuredProvider?: "auto" | "heuristic";
+  configuredProvider?: "auto" | "heuristic" | "elevenlabs" | "off";
+  apiKey?: string;
+  voiceId?: string;
+  model?: string;
   heuristicFactory?: () => SpeechGenerationProvider;
   legacyAudioCache?: LegacyAudioCacheEligibility;
 };
@@ -101,9 +106,15 @@ class FallbackSpeechGenerationProvider implements SpeechGenerationProvider {
 export function resolveAudioGenerationProvider(
   overrides: AudioGenerationRegistryOverrides = {},
 ): AudioProviderResolution {
-  const configured = overrides.configuredProvider ?? "heuristic";
+  const configured =
+    overrides.configuredProvider ??
+    (serverEnv.ELEVENLABS_API_KEY && serverEnv.ELEVENLABS_VOICE_ID
+      ? "elevenlabs"
+      : serverEnv.NODE_ENV === "test"
+        ? "heuristic"
+        : "off");
   const heuristicFactory = overrides.heuristicFactory ?? (() => new HeuristicSpeechGenerationAdapter());
-  if (configured === "heuristic" || configured === "auto") {
+  if (configured === "heuristic") {
     const provider = heuristicFactory();
     provider.validateConfiguration();
     const legacyAudioCache =
@@ -122,9 +133,21 @@ export function resolveAudioGenerationProvider(
       ...(legacyAudioCache ? { legacyAudioCache } : {}),
     };
   }
+  if (configured === "elevenlabs") {
+    const provider = new ElevenLabsSpeechGenerationAdapter({
+      apiKey: overrides.apiKey,
+      voiceId: overrides.voiceId,
+      model: overrides.model,
+    });
+    provider.validateConfiguration();
+    return { provider, identity: { ...provider.metadata.identity, capability: SPEECH_GENERATION_CAPABILITY } };
+  }
   throw new AudioProviderError(
-    `Unsupported audio provider configuration: ${configured}`,
+    configured === "off"
+      ? "Narration is disabled. Configure ElevenLabs credentials and select a narration provider."
+      : `Unsupported audio provider configuration: ${configured}`,
     "configuration_error",
+    { provider: configured, retryable: false },
   );
 }
 

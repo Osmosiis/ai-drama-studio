@@ -1,4 +1,4 @@
-import { assetRootAbsolutePath, serverEnv } from "../config/env.js";
+import { assetRootAbsolutePath, isPaidProviderGenerationEnabled, serverEnv } from "../config/env.js";
 import { stableHash } from "../lib/cache-key.js";
 import {
   fetchOpenAiVideoJobStatus,
@@ -76,6 +76,13 @@ export class OpenAiVideoGenerationAdapter implements VideoGenerationProvider {
   }
 
   validateConfiguration(): void {
+    if (!isPaidProviderGenerationEnabled()) {
+      throw new VideoProviderError(
+        "Paid provider calls are disabled until a concrete test and spend limit are authorized",
+        "configuration_error",
+        { retryable: false, provider: "openai" },
+      );
+    }
     if (!this.apiKey?.trim()) {
       throw new VideoProviderError(
         "OPENAI_API_KEY required for PERFORMANCE_VIDEO_PROVIDER=openai",

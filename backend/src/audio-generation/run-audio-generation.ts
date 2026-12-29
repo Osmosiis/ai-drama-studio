@@ -138,11 +138,6 @@ export async function runAudioGenerationForProject(
   const maxRetries = Math.max(1, cfg.pipeline.maxSceneRetries);
   const outputRoot = assetRootAbsolutePath();
   const budgetPolicy = getBudgetPolicy();
-  const providerResolution = options.provider
-    ? { provider: options.provider, identity: options.provider.metadata.identity }
-    : (options.providerResolver ?? (() => resolveAudioGenerationProvider()))();
-  const provider = providerResolution.provider;
-
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
@@ -155,6 +150,22 @@ export async function runAudioGenerationForProject(
     },
   });
   if (!project) throw new Error("Project not found");
+  const providerSelections =
+    project.providerSelections && typeof project.providerSelections === "object" && !Array.isArray(project.providerSelections)
+      ? (project.providerSelections as Record<string, unknown>)
+      : {};
+  const selectedNarrationProvider =
+    typeof providerSelections.narration === "string"
+      ? providerSelections.narration
+      : project.providerSelections && typeof project.providerSelections === "object" && !Array.isArray(project.providerSelections)
+        ? "off"
+        : undefined;
+  const providerResolution = options.provider
+    ? { provider: options.provider, identity: options.provider.metadata.identity }
+    : options.providerResolver
+      ? options.providerResolver()
+      : resolveAudioGenerationProvider({ configuredProvider: selectedNarrationProvider as "off" | "elevenlabs" | undefined });
+  const provider = providerResolution.provider;
   const continuityHash = stableHash(project.seriesState ?? null);
   const sceneIds = project.episodes.flatMap((ep) => ep.scenes.map((sc) => sc.id));
   const activeSceneStills = await prisma.sceneActiveAsset.findMany({

@@ -18,6 +18,10 @@ export function toProjectDto(p: Project): ProjectDto {
       p.performanceProfile && typeof p.performanceProfile === "object" && !Array.isArray(p.performanceProfile)
         ? (p.performanceProfile as Record<string, unknown>)
         : null,
+    providerSelections:
+      p.providerSelections && typeof p.providerSelections === "object" && !Array.isArray(p.providerSelections)
+        ? (p.providerSelections as ProjectDto["providerSelections"])
+        : null,
     status: p.status as ProjectDto["status"],
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),

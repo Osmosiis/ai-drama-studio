@@ -149,6 +149,15 @@ export async function runPerformanceGenerationForProject(
   const providerResolution = options.providerResolver
     ? options.providerResolver()
     : resolveVideoGenerationProvider({
+        configuredProvider:
+          project.providerSelections &&
+          typeof project.providerSelections === "object" &&
+          !Array.isArray(project.providerSelections) &&
+          typeof (project.providerSelections as Record<string, unknown>).video === "string"
+            ? ((project.providerSelections as Record<string, unknown>).video as string)
+            : project.providerSelections && typeof project.providerSelections === "object" && !Array.isArray(project.providerSelections)
+              ? "off"
+              : undefined,
         provider: options.provider,
         fallback: options.fallbackProvider,
         deferFallbackUntilFallbackVariant: maxRetries > 1,

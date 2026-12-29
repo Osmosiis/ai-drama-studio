@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
-import { access } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
+import { access, mkdir, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { basename, extname, relative, resolve } from "node:path";
 import {
   CreateProjectBodySchema,
   PipelineRunDtoSchema,
@@ -47,6 +48,7 @@ import { runRepairForProject } from "../repair/run-repair.js";
 import { getBudgetPolicy } from "../budget/budget-policy.js";
 import { collectBudgetUsage, evaluateBudget } from "../budget/run-budget-check.js";
 import { assetRootAbsolutePath } from "../config/env.js";
+import { getProviderCapabilities } from "../providers/provider-capabilities.js";
 
 function toRunDto(run: PipelineRun) {
   const dto = {
@@ -138,6 +140,10 @@ async function computeBudgetSnapshot(
 }
 
 export async function registerProjectRoutes(app: FastifyInstance) {
+  app.get("/providers/capabilities", async () => ({
+    providers: getProviderCapabilities(),
+  }));
+
   app.post<{ Body: CreateProjectBody }>("/projects", async (req, reply) => {
     const body = CreateProjectBodySchema.parse(req.body);
     const project = await prisma.project.create({
@@ -153,6 +159,9 @@ export async function registerProjectRoutes(app: FastifyInstance) {
         ...(body.outputPipeline ? { outputPipeline: body.outputPipeline } : {}),
         ...(body.performanceProfile !== undefined && body.performanceProfile !== null
           ? { performanceProfile: body.performanceProfile as object }
+          : {}),
+        ...(body.providerSelections !== undefined
+          ? { providerSelections: body.providerSelections as object }
           : {}),
         status: "draft",
       },
@@ -194,6 +203,108 @@ export async function registerProjectRoutes(app: FastifyInstance) {
         orderBy: { name: "asc" },
       });
       return { characters: rows.map(toCharacterDto) };
+    },
+  );
+
+  app.post<{
+    Params: { id: string; characterId: string };
+    Body: { fileName: string; mimeType: string; dataBase64: string };
+  }>(
+    "/projects/:id/characters/:characterId/references",
+    { bodyLimit: 6 * 1024 * 1024 },
+    async (req, reply) => {
+      const project = await prisma.project.findUnique({ where: { id: req.params.id } });
+      if (!project) {
+        reply.code(404);
+        return { error: "Project not found" };
+      }
+      const character = await prisma.character.findFirst({
+        where: { id: req.params.characterId, projectId: project.id },
+      });
+      if (!character) {
+        reply.code(404);
+        return { error: "Character not found" };
+      }
+
+      const { fileName, mimeType, dataBase64 } = req.body ?? {};
+      const extensions: Record<string, string> = {
+        "image/png": "png",
+        "image/jpeg": "jpg",
+        "image/webp": "webp",
+      };
+      const extension = extensions[mimeType];
+      if (!extension || typeof dataBase64 !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
+        reply.code(400);
+        return { error: "Upload a PNG, JPEG, or WebP character reference image" };
+      }
+      const bytes = Buffer.from(dataBase64, "base64");
+      if (
+        bytes.length === 0 ||
+        bytes.length > 3_800_000 ||
+        bytes.toString("base64") !== dataBase64 ||
+        (mimeType === "image/png" && !(bytes[0] === 0x89 && bytes.subarray(1, 4).toString() === "PNG")) ||
+        (mimeType === "image/jpeg" && !(bytes[0] === 0xff && bytes[1] === 0xd8)) ||
+        (mimeType === "image/webp" &&
+          !(bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP"))
+      ) {
+        reply.code(400);
+        return { error: "Image content is invalid or exceeds the 3.8 MB upload limit" };
+      }
+      const existingReferenceIds = Array.isArray(character.referenceAssetIds)
+        ? character.referenceAssetIds.filter((value): value is string => typeof value === "string")
+        : [];
+      if (existingReferenceIds.length >= 8) {
+        reply.code(409);
+        return { error: "A character can have at most 8 reference images" };
+      }
+
+      const safeName = basename(typeof fileName === "string" ? fileName : "reference").slice(0, 120);
+      const root = assetRootAbsolutePath();
+      const dir = resolve(root, project.id, "character-references");
+      const absolutePath = resolve(dir, `${character.id}-${randomUUID()}.${extension}`);
+      await mkdir(dir, { recursive: true });
+      await writeFile(absolutePath, bytes, { flag: "wx" });
+
+      try {
+        const asset = await prisma.$transaction(async (tx) => {
+          const version =
+            (await tx.asset.count({
+              where: {
+                projectId: project.id,
+                ownerType: "character",
+                ownerId: character.id,
+                assetType: "character_portrait",
+              },
+            })) + 1;
+          const created = await tx.asset.create({
+            data: {
+              projectId: project.id,
+              ownerType: "character",
+              ownerId: character.id,
+              assetType: "character_portrait",
+              uri: `asset:///${relative(resolve(root), absolutePath).replace(/\\/g, "/")}`,
+              version,
+              status: "ready",
+              metadata: {
+                source: "user_reference_upload",
+                originalFileName: safeName,
+                mimeType,
+                bytes: bytes.length,
+              },
+            },
+          });
+          await tx.character.update({
+            where: { id: character.id },
+            data: { referenceAssetIds: [...existingReferenceIds, created.id] },
+          });
+          return created;
+        });
+        reply.code(201);
+        return { asset: toAssetDto(asset) };
+      } catch (error) {
+        await unlink(absolutePath).catch(() => {});
+        throw error;
+      }
     },
   );
 

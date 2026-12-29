@@ -2,6 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import { enhanceScriptPatchesForPhase12 } from "../story-performance/phase12-script-integration.js";
 import { buildScriptBestEffort } from "./llm-script.js";
 import type { LanguageModelGenerationDescriptor } from "../providers/language-model.js";
+import { projectLanguageModelResolver } from "../providers/project-language-model-resolver.js";
 
 export type RunScriptResult = {
   sceneCount: number;
@@ -38,6 +39,7 @@ export async function runScriptForProject(projectId: string): Promise<RunScriptR
     project.characters,
     project.locations,
     project.seriesState,
+    projectLanguageModelResolver(project.providerSelections),
   );
 
   const phase12Patches = enhanceScriptPatchesForPhase12(

@@ -210,8 +210,21 @@ export async function runMediaGenerationForProject(
 
   let providerResolution: ReturnType<typeof resolveImageGenerationProvider>;
   try {
+    const selections =
+      project.providerSelections && typeof project.providerSelections === "object" && !Array.isArray(project.providerSelections)
+        ? (project.providerSelections as Record<string, unknown>)
+        : {};
+    const selectedImageProvider =
+      typeof selections.image === "string"
+        ? (selections.image as "auto" | "heuristic" | "openai" | "off")
+        : project.providerSelections && typeof project.providerSelections === "object" && !Array.isArray(project.providerSelections)
+          ? "off"
+          : undefined;
     providerResolution = (options.providerResolver ?? resolveImageGenerationProvider)(
       characterRefResolve.portraits.length,
+      selectedImageProvider
+        ? { configuredProvider: selectedImageProvider, imageMode: "strict" }
+        : {},
     );
   } catch (err) {
     await prisma.pipelineEvent.create({

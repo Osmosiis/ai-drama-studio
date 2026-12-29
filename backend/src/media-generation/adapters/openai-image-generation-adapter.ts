@@ -11,7 +11,7 @@ import {
   type ImageGenerationResult,
   type ImageProviderMetadata,
 } from "../../providers/image-generation.js";
-import { serverEnv } from "../../config/env.js";
+import { isPaidProviderGenerationEnabled, serverEnv } from "../../config/env.js";
 import { stableHash } from "../../lib/cache-key.js";
 
 type OpenAiImageAdapterDependencies = {
@@ -56,6 +56,13 @@ export class OpenAiImageGenerationAdapter implements ImageGenerationProvider {
   }
 
   validateConfiguration(): void {
+    if (!isPaidProviderGenerationEnabled()) {
+      throw new ImageProviderError(
+        "Paid provider calls are disabled until a concrete test and spend limit are authorized",
+        "configuration_error",
+        { provider: "openai", retryable: false },
+      );
+    }
     if (!this.apiKey()?.trim()) {
       throw new ImageProviderError("OPENAI_API_KEY not configured", "configuration_error", {
         provider: "openai",

@@ -18,6 +18,7 @@ import { Link, useParams } from "react-router-dom";
 import { apiBaseUrl, apiGet, apiSend, ApiError } from "../api/client";
 import { Layout } from "../components/Layout";
 import { StageProgress } from "../components/StageProgress";
+import { ProviderSelectionPanel } from "../components/ProviderSelectionPanel";
 
 function checkpointCompleted(cp: unknown): string[] | undefined {
   if (cp && typeof cp === "object" && "completedStages" in cp) {
@@ -301,6 +302,7 @@ export function ProjectDetail() {
   const [performanceProfileText, setPerformanceProfileText] = useState("{}");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [uploadingCharacterId, setUploadingCharacterId] = useState<string | null>(null);
   const [advanceElapsedMs, setAdvanceElapsedMs] = useState<number | null>(null);
   const [lastAdvanceTiming, setLastAdvanceTiming] =
     useState<PipelineAdvanceTiming | null>(null);
@@ -344,6 +346,7 @@ export function ProjectDetail() {
       autoPartsEnabled: p.project.autoPartsEnabled,
       outputPipeline: p.project.outputPipeline,
       performanceProfile: p.project.performanceProfile ?? null,
+      providerSelections: p.project.providerSelections ?? {},
     });
     setPerformanceProfileText(
       JSON.stringify(p.project.performanceProfile ?? {}, null, 2),
@@ -517,6 +520,39 @@ export function ProjectDetail() {
     }
   }
 
+  async function uploadCharacterReference(characterId: string, file?: File) {
+    if (!file || !id) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setError("Choose a PNG, JPEG, or WebP reference image.");
+      return;
+    }
+    if (file.size > 3_800_000) {
+      setError("Reference images must be 3.8 MB or smaller.");
+      return;
+    }
+    setUploadingCharacterId(characterId);
+    setError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => (typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read image")));
+        reader.onerror = () => reject(reader.error ?? new Error("Could not read image"));
+        reader.readAsDataURL(file);
+      });
+      const dataBase64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      await apiSend(`/projects/${id}/characters/${characterId}/references`, "POST", {
+        fileName: file.name,
+        mimeType: file.type,
+        dataBase64,
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.bodyText : "Reference image upload failed");
+    } finally {
+      setUploadingCharacterId(null);
+    }
+  }
+
   async function startPipeline() {
     if (!id) return;
     setBusy("start");
@@ -686,6 +722,12 @@ export function ProjectDetail() {
                 <option value="performance_video">performance_video (moving video)</option>
               </select>
             </div>
+          </div>
+          <div style={{ marginTop: "1rem" }}>
+            <ProviderSelectionPanel
+              value={form.providerSelections ?? {}}
+              onChange={(providerSelections) => setForm({ ...form, providerSelections })}
+            />
           </div>
           <div style={{ marginTop: "1rem" }}>
             <label htmlFor="perfprof">Performance profile (JSON)</label>
@@ -1006,6 +1048,41 @@ export function ProjectDetail() {
                     {(c.personalityTraits as { summary?: string })?.summary ??
                       "Personality traits locked for scripting."}
                   </p>
+                  <div style={{ marginTop: "0.5rem" }}>
+                    <label htmlFor={`character-reference-${c.id}`}>Character reference images</label>
+                    <input
+                      id={`character-reference-${c.id}`}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={uploadingCharacterId === c.id}
+                      onChange={(event) => {
+                        void uploadCharacterReference(c.id, event.currentTarget.files?.[0]);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                    {uploadingCharacterId === c.id && <small className="muted">Uploading…</small>}
+                    {(() => {
+                      const ids = Array.isArray(c.referenceAssetIds)
+                        ? c.referenceAssetIds.filter((value): value is string => typeof value === "string")
+                        : [];
+                      const references = assets.filter((asset) => ids.includes(asset.id));
+                      return references.length ? (
+                        <div className="row" style={{ flexWrap: "wrap", marginTop: "0.5rem" }}>
+                          {references.map((asset) => (
+                            <img
+                              key={asset.id}
+                              src={`${apiBaseUrl()}/projects/${id}/assets/${asset.id}/file`}
+                              alt={`${c.name} reference`}
+                              loading="lazy"
+                              style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 8 }}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <small className="muted">No reference images uploaded.</small>
+                      );
+                    })()}
+                  </div>
                 </li>
               ))}
             </ul>

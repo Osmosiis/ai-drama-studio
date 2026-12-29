@@ -22,7 +22,7 @@ export type ImageProviderResolution = {
 };
 
 export type ImageGenerationRegistryOverrides = {
-  configuredProvider?: "auto" | "heuristic" | "openai";
+  configuredProvider?: "auto" | "heuristic" | "openai" | "off";
   imageMode?: "strict" | "fallback";
   nodeEnv?: string;
   openAiApiKey?: string;
@@ -72,6 +72,13 @@ export function resolveImageGenerationProvider(
   const routeResolver = overrides.routeResolver ?? resolveSceneImageOpenAiRoute;
   const openAiFactory =
     overrides.openAiFactory ?? ((route) => new OpenAiImageGenerationAdapter(route));
+
+  if (configured === "off") {
+    throw new MediaGenerationError(
+      "Choose an image provider before starting generation",
+      MediaFailureCode.PROVIDER_CONFIGURATION,
+    );
+  }
 
   if (configured === "heuristic") {
     const provider = heuristicFactory();

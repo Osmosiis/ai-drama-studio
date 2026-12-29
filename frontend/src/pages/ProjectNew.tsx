@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiSend, ApiError } from "../api/client";
 import { Layout } from "../components/Layout";
+import { ProviderSelectionPanel } from "../components/ProviderSelectionPanel";
 
 const defaults: CreateProjectBody = {
   title: "Untitled drama",
@@ -12,6 +13,7 @@ const defaults: CreateProjectBody = {
   mode: "short",
   stylePreset: "vertical_drama_default",
   autoPartsEnabled: false,
+  providerSelections: {},
 };
 
 export function ProjectNew() {
@@ -83,6 +85,12 @@ export function ProjectNew() {
               <option value="performance_video">Performance video</option>
             </select>
           </div>
+        </div>
+        <div style={{ marginTop: "1rem" }}>
+          <ProviderSelectionPanel
+            value={form.providerSelections ?? {}}
+            onChange={(providerSelections) => setForm({ ...form, providerSelections })}
+          />
         </div>
         <div style={{ marginTop: "1rem" }}>
           <label htmlFor="story">Storyline</label>

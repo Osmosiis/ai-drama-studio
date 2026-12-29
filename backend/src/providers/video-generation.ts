@@ -215,7 +215,7 @@ export function shouldRetryVideoProviderError(cause: unknown): boolean {
 
 export function normalizeVideoJobStatus(rawStatus: string | null | undefined): VideoJobStatus {
   const s = (rawStatus ?? "").trim().toLowerCase();
-  if (s === "queued" || s === "submitted" || s === "pending") return "submitted";
+  if (s === "queued" || s === "submitted" || s === "pending" || s === "throttled") return "submitted";
   if (s === "in_progress" || s === "processing" || s === "running") return "processing";
   if (s === "succeeded" || s === "completed" || s === "done" || s === "ready") return "succeeded";
   if (s === "cancelled" || s === "canceled") return "cancelled";
